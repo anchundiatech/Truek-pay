@@ -4,6 +4,8 @@
 /node_modules
 /.pnp
 .pnp.*
+pnpm-lock.yaml
+pnpm-workspace.yaml
 .yarn/*
 !.yarn/patches
 !.yarn/plugins
@@ -44,9 +46,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# workspace
-pnpm-lock.yaml
-pnpm-workspace.yaml
 
 # cliente generado por Prisma
 /src/generated/
