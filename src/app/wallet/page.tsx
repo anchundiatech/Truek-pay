@@ -1,130 +1,104 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Connection } from "@solana/web3.js";
-import { RefreshCw } from "lucide-react";
-import { AvisoError } from "@/components/aviso-error";
-import { Pagina } from "@/components/pagina";
-import { formatoUsd } from "@/lib/colecta";
-import { obtenerSaldos } from "@/lib/solana";
-import { useRpc } from "@/lib/store";
-import {
-  conectarWallet,
-  desconectarWallet,
-  mensajeDeError,
-  useWallet,
-} from "@/lib/wallet";
+import { useState } from "react";
+import { Copy, RefreshCw } from "lucide-react";
+import { Notice, Loading } from "@/components/aviso";
+import { PageLayout } from "@/components/pagina";
+import { useQuery } from "@/lib/api";
+import { formatUsd } from "@/lib/montos";
+import type { Red } from "@/lib/tipos";
 
-export default function MiWallet() {
-  const wallet = useWallet();
-  const rpc = useRpc();
-  const [version, setVersion] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const [resultado, setResultado] = useState<{
-    clave: string;
-    sol?: number;
-    usdc?: number;
-    error?: string;
-  } | null>(null);
-  const clave = `${rpc}|${wallet}|${version}`;
+interface Saldos {
+  network: Red;
+  address: string | null;
+  lamports?: number;
+  usdc?: number;
+}
 
-  useEffect(() => {
-    if (!wallet) return;
-    let vigente = true;
-    obtenerSaldos(new Connection(rpc, "confirmed"), wallet).then(
-      (saldos) => vigente && setResultado({ clave, ...saldos }),
-      (e) =>
-        vigente && setResultado({ clave, error: mensajeDeError(e) }),
-    );
-    return () => {
-      vigente = false;
-    };
-  }, [rpc, wallet, clave]);
+export default function WalletPage() {
+  return (
+    <PageLayout activo="wallet">
+      <Content />
+    </PageLayout>
+  );
+}
 
-  const saldos = resultado?.clave === clave ? resultado : null;
-  const mensaje = error ?? saldos?.error;
+function Content() {
+  const { datos, error, cargando, reload } =
+    useQuery<Saldos>("/api/wallet");
+  const [notice, setNotice] = useState("");
 
   return (
-    <Pagina activo="wallet">
-      <header className="mb-8">
-        <h2 className="text-3xl font-bold">Mi wallet</h2>
-        <p className="mt-1 text-sm opacity-60">
-          Saldos en la red de pruebas de Solana (devnet).
-        </p>
-      </header>
-
-      {mensaje && <AvisoError mensaje={mensaje} />}
-
-      {!wallet ? (
-        <button
-          type="button"
-          className="btn btn-primary rounded-xl"
-          onClick={() => {
-            setError(null);
-            conectarWallet().catch((e) => setError(mensajeDeError(e)));
-          }}
-        >
-          Conectar wallet
-        </button>
-      ) : (
-        <div className="max-w-xl">
-          <p className="mb-5 font-mono text-sm break-all">{wallet}</p>
+    <div className="max-w-xl">
+      <h1 className="mb-6 text-3xl font-bold">Mi wallet</h1>
+      {error && <Notice retry={reload}>{error}</Notice>}
+      {!datos && cargando && <Loading />}
+      {datos && !datos.address && (
+        <Notice tipo="info" retry={reload}>
+          Tu wallet todavía se está creando.
+        </Notice>
+      )}
+      {datos?.address && (
+        <>
+          <p className="text-sm opacity-60">Tu dirección para recibir dinero</p>
+          <p className="mb-5 font-mono text-sm break-all">{datos.address}</p>
           <div className="grid gap-5 sm:grid-cols-2">
             <article className="rounded-2xl bg-secondary p-6 text-secondary-content">
               <p className="text-sm opacity-70">USDC</p>
               <p className="mt-2 text-3xl font-bold">
-                {saldos?.usdc === undefined ? "—" : formatoUsd(saldos.usdc)}
+                {formatUsd(datos.usdc!)}
               </p>
             </article>
             <article className="rounded-2xl border border-base-300 p-6">
-              <p className="text-sm opacity-60">SOL (para comisiones)</p>
+              <p className="text-sm opacity-60">SOL</p>
               <p className="mt-2 text-3xl font-bold">
-                {saldos?.sol === undefined ? "—" : saldos.sol.toFixed(4)}
+                {(datos.lamports! / 1e9).toFixed(4)}
               </p>
+              <p className="text-xs opacity-60">Cubre las comisiones de envío</p>
             </article>
           </div>
           <div className="mt-5 flex flex-wrap gap-3">
             <button
               type="button"
               className="btn rounded-xl"
-              onClick={() => setVersion((v) => v + 1)}
+              onClick={() =>
+                navigator.clipboard.writeText(datos.address!).then(
+                  () => setNotice("Dirección copiada."),
+                  () => setNotice("No se pudo copiar."),
+                )
+              }
             >
-              <RefreshCw size={17} />
-              Actualizar
+              <Copy size={17} />
+              Copiar dirección
             </button>
             <button
               type="button"
               className="btn btn-ghost rounded-xl"
-              onClick={() =>
-                desconectarWallet().catch((e) => setError(mensajeDeError(e)))
-              }
+              onClick={reload}
+              disabled={cargando}
             >
-              Desconectar
+              <RefreshCw size={17} />
+              Actualizar
             </button>
           </div>
-          <p className="mt-8 text-sm opacity-60">
-            ¿Sin fondos de prueba? Pide USDC en{" "}
-            <a
-              className="link"
-              href="https://faucet.circle.com"
-              target="_blank"
-              rel="noreferrer"
-            >
-              faucet.circle.com
-            </a>{" "}
-            (elige Solana Devnet) y SOL en{" "}
-            <a
-              className="link"
-              href="https://faucet.solana.com"
-              target="_blank"
-              rel="noreferrer"
-            >
-              faucet.solana.com
-            </a>
-            .
+          <p role="status" className="mt-2 text-sm">
+            {notice}
           </p>
-        </div>
+          {datos.network === "devnet" && (
+            <p className="mt-8 text-sm opacity-60">
+              Estás en la red de pruebas. Pide USDC en{" "}
+              <a className="link" href="https://faucet.circle.com" target="_blank" rel="noreferrer">
+                faucet.circle.com
+              </a>{" "}
+              (Solana Devnet) y SOL en{" "}
+              <a className="link" href="https://faucet.solana.com" target="_blank" rel="noreferrer">
+                faucet.solana.com
+              </a>
+              .
+            </p>
+          )}
+        </>
       )}
-    </Pagina>
+    </div>
   );
 }
