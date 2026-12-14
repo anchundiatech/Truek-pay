@@ -1,0 +1,128 @@
+// Importes en unidades base (USDC y USD: 6 decimales; SOL: 9) para no usar floats.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum CollectionStatus {
+  ACTIVE
+  COMPLETED
+  EXPIRED
+  CLOSED
+}
+
+enum ContributionStatus {
+  PENDING
+  CONFIRMED
+  FAILED
+}
+
+enum Token {
+  SOL
+  USDC
+}
+
+model User {
+  id            String   @id @default(cuid())
+  privyUserId   String   @unique
+  email         String?
+  phone         String?
+  walletAddress String?
+  displayName   String?
+  createdAt     DateTime @default(now())
+
+  collections   Collection[]
+  contributions Contribution[]
+
+  @@index([walletAddress])
+}
+
+model Collection {
+  id              String           @id @default(cuid())
+  creatorId       String
+  title           String
+  description     String           @default("")
+  imageUrl        String?
+  /// Objetivo en millonésimas de dólar.
+  goalUsd         BigInt
+  /// Caché de la suma de aportes CONFIRMED; se recalcula en el servidor.
+  totalUsdc       BigInt           @default(0)
+  organizerWallet String
+  slug            String           @unique
+  status          CollectionStatus @default(ACTIVE)
+  deadline        DateTime
+  /// Id de la colecta local (localStorage) desde la que se importó.
+  legacyReference String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  creator       User           @relation(fields: [creatorId], references: [id], onDelete: Restrict)
+  contributions Contribution[]
+
+  @@unique([creatorId, legacyReference])
+  @@index([creatorId, createdAt])
+}
+
+model Contribution {
+  id                   String             @id @default(cuid())
+  collectionId         String
+  userId               String
+  /// devnet o mainnet-beta: los totales nunca mezclan redes.
+  network              String
+  inputToken           Token
+  inputAmount          BigInt
+  /// Precio SOL/USD de CoinGecko al cotizar. No cambia después.
+  referencePriceUsd    Decimal?           @db.Decimal(20, 8)
+  quotedAt             DateTime           @default(now())
+  estimatedUsd         BigInt
+  /// Mínimo de USDC que debe recibir el organizador.
+  minOutputUsdc        BigInt
+  /// USDC realmente recibido según la cadena.
+  outputUsdc           BigInt?
+  /// Clave pública única que liga la transacción con este aporte.
+  reference            String
+  payerWallet          String?
+  transactionSignature String?            @unique
+  lastValidBlockHeight BigInt?
+  status               ContributionStatus @default(PENDING)
+  failureReason        String?
+  createdAt            DateTime           @default(now())
+  confirmedAt          DateTime?
+
+  collection Collection  @relation(fields: [collectionId], references: [id], onDelete: Restrict)
+  user       User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  swap       SwapRecord?
+
+  @@index([collectionId, status])
+  @@index([userId, createdAt])
+  @@index([reference])
+}
+
+model PriceSnapshot {
+  id        String   @id @default(cuid())
+  tokenId   String
+  currency  String
+  price     Decimal  @db.Decimal(20, 8)
+  source    String
+  fetchedAt DateTime @default(now())
+
+  @@index([tokenId, currency, fetchedAt])
+}
+
+model SwapRecord {
+  id                   String             @id @default(cuid())
+  contributionId       String             @unique
+  inputMint            String
+  outputMint           String
+  inputAmount          BigInt
+  outputAmount         BigInt?
+  transactionSignature String?            @unique
+  status               ContributionStatus @default(PENDING)
+
+  contribution Contribution @relation(fields: [contributionId], references: [id], onDelete: Cascade)
+}
