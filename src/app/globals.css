@@ -1,4 +1,10 @@
 @import "tailwindcss";
+
+/* Geist is loaded in the root layout; without this Tailwind uses the system font. */
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
 @plugin "daisyui" {
   themes: false;
 }
@@ -7,6 +13,15 @@
   name: "truek";
   default: true;
   color-scheme: light;
+
+  --radius-selector: 0.5rem;
+  --radius-field: 0.625rem;
+  --radius-box: 1rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
 
   --color-base-100: #fff6ec;
   --color-base-200: #f5ebdd;
@@ -31,6 +46,11 @@
   --color-warning: #c98a00;
   --color-warning-content: #0b1b3a;
 
-  --color-error: #d64545;
+  --color-error: #b23434;
   --color-error-content: #fff6ec;
+}
+
+/* Amounts and counts line up in columns. */
+body {
+  font-variant-numeric: tabular-nums;
 }
