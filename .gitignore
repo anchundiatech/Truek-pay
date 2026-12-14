@@ -47,3 +47,6 @@ next-env.d.ts
 # workspace
 pnpm-lock.yaml
 pnpm-workspace.yaml
+
+# cliente generado por Prisma
+/src/generated/
