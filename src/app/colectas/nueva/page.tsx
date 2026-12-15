@@ -23,21 +23,21 @@ function Content() {
   return (
     <>
       <Link href="/colectas" className="btn btn-ghost btn-sm mb-6 -ml-3">
-        <ArrowLeft size={16} />
-        Volver
+        <ArrowLeft size={18} strokeWidth={1.5} />
+        Back
       </Link>
       <header className="mb-8">
-        <h1 className="text-3xl font-bold">Crear nueva colecta</h1>
-        <p className="mt-1 text-sm opacity-60">
-          Completa los datos y comparte la colecta con tus amigos.
+        <h1 className="text-3xl font-semibold">New collection</h1>
+        <p className="mt-1 text-sm opacity-70">
+          Fill in the details and share it with your friends
         </p>
       </header>
       <CollectionForm
         wallet={datos?.walletAddress}
         onSave={(c) => router.push(`/colectas/${c.id}`)}
       >
-        <Link href="/colectas" className="btn btn-ghost rounded-xl">
-          Cancelar
+        <Link href="/colectas" className="btn btn-ghost">
+          Cancel
         </Link>
       </CollectionForm>
     </>
