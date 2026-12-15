@@ -1,23 +1,28 @@
 "use client";
 
-// Aporte sin cuenta: conectar la wallet, firmar y enviar. Con SOL, la
-// transacción lo cambia a USDC.
+// Aporte sin cuenta: escanear el QR de Solana Pay, o firmar con la wallet de
+// este navegador. Con SOL, la transacción lo cambia a USDC.
 import { useState } from "react";
 import { Send } from "lucide-react";
 import { getErrorMessage, useQuery } from "@/lib/api";
 import { fromUnits, toUnits } from "@/lib/montos";
+import { buildPayLink } from "@/lib/solana/pay-url";
 import { connectExternalWallet, useExternalWallet } from "@/lib/wallet-externa";
 import type { Red } from "@/lib/tipos";
 import { Notice } from "./aviso";
+import { QrCodeImage } from "./codigo-qr";
 
 export function WalletPayment({
   colectaId,
   url,
+  payUrl,
   share,
   onConfirm,
 }: {
   colectaId: string;
   url: string;
+  /** Transfer request de Solana Pay en USDC, sin monto. */
+  payUrl: string | null;
   /** Cuota de cada persona; el monto sale ya escrito. */
   share: string | null;
   onConfirm: () => void;
@@ -86,22 +91,11 @@ export function WalletPayment({
 
   const enSol = precio?.lamports ? fromUnits(precio.lamports, 9) : null;
 
-  if (!hayWallet) {
-    const destino = encodeURIComponent(url);
-    return (
-      <div>
-        <p className="text-sm">Open this page inside your wallet to contribute.</p>
-        <div className="mt-3 flex flex-wrap gap-3">
-          <a className="btn btn-primary" href={`https://phantom.app/ul/browse/${destino}?ref=${destino}`}>
-            Open in Phantom
-          </a>
-          <a className="btn" href={`https://solflare.com/ul/v1/browse/${destino}?ref=${destino}`}>
-            Open in Solflare
-          </a>
-        </div>
-      </div>
-    );
-  }
+  const qr =
+    payUrl && token === "USDC"
+      ? buildPayLink({ appUrl: url, colectaId, transferUrl: payUrl, amount })
+      : null;
+  const destino = encodeURIComponent(url);
 
   return (
     <div>
@@ -149,14 +143,16 @@ export function WalletPayment({
           />
           <span className="text-xs font-semibold opacity-70">USDC</span>
         </label>
-        <button type="submit" className="btn btn-primary" disabled={busy}>
-          {busy ? (
-            <span className="loading loading-spinner loading-sm" />
-          ) : (
-            <Send size={18} strokeWidth={1.5} />
-          )}
-          Contribute
-        </button>
+        {hayWallet && (
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? (
+              <span className="loading loading-spinner loading-sm" />
+            ) : (
+              <Send size={18} strokeWidth={1.5} />
+            )}
+            Contribute
+          </button>
+        )}
       </form>
       {token === "SOL" && (
         <p className="mt-2 text-sm opacity-70">
@@ -164,6 +160,40 @@ export function WalletPayment({
             ? `About ${enSol} SOL is swapped to USDC in the same transaction, at about ${precio.swapRate?.toFixed(2)} USDC per SOL. Market price (CoinGecko, ${new Date(precio.fetchedAt).toLocaleTimeString("en-US")}): $${precio.usd}. On devnet the swap uses a small Orca test pool.`
             : "Your SOL is swapped to USDC in the same transaction."}
         </p>
+      )}
+      {token === "USDC" &&
+        (qr ? (
+          <div className="mt-5 text-center">
+            <QrCodeImage valor={qr} titulo="Solana Pay QR code" />
+            <p className="mt-2 text-sm opacity-70">
+              Scan with the scanner inside your wallet. No account needed. While
+              testing, set the wallet to devnet first.
+            </p>
+            <a className="btn btn-ghost btn-sm mt-2" href={qr}>
+              Open in my wallet
+            </a>
+          </div>
+        ) : (
+          <p className="mt-4 text-sm font-medium">
+            Enter an amount to show the QR code.
+          </p>
+        ))}
+      {!hayWallet && (
+        <div className="mt-6 text-center">
+          <p className="text-sm opacity-70">
+            {token === "SOL"
+              ? "To pay with SOL, open this page inside your wallet."
+              : "Or open this page inside your wallet."}
+          </p>
+          <div className="mt-2 flex flex-wrap justify-center gap-3">
+            <a className="btn btn-sm" href={`https://phantom.app/ul/browse/${destino}?ref=${destino}`}>
+              Open in Phantom
+            </a>
+            <a className="btn btn-sm" href={`https://solflare.com/ul/v1/browse/${destino}?ref=${destino}`}>
+              Open in Solflare
+            </a>
+          </div>
+        </div>
       )}
     </div>
   );
