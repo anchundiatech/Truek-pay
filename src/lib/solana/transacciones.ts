@@ -122,10 +122,10 @@ export function buildSwapInstructions({
   referencia: PublicKey;
 }): TransactionInstruction[] {
   const reject = (motivo: string): never => {
-    throw new ErrorApi(502, `El cambio propuesto no es seguro (${motivo}).`);
+    throw new ErrorApi(502, `The proposed swap is not safe (${motivo}).`);
   };
   if (swap.otherInstructions.length > 0 || swap.tipInstruction) {
-    reject("instrucciones adicionales");
+    reject("extra instructions");
   }
   const envoltorio = getAssociatedAccount(usuario, WSOL);
   const destino = getAssociatedAccount(organizador, usdcMint);
@@ -137,11 +137,11 @@ export function buildSwapInstructions({
   const presupuesto = swap.computeBudgetInstructions.map(toInstruction);
 
   if (presupuesto.some((i) => !i.programId.equals(ComputeBudgetProgram.programId))) {
-    reject("presupuesto de cómputo");
+    reject("compute budget");
   }
   for (const i of [...presupuesto, ...todas]) {
     if (i.keys.some((c) => c.isSigner && !c.pubkey.equals(usuario))) {
-      reject("firmante desconocido");
+      reject("unknown signer");
     }
   }
   for (const i of todas) {
@@ -155,7 +155,7 @@ export function buildSwapInstructions({
         !i.keys[0].pubkey.equals(usuario) ||
         !i.keys[1].pubkey.equals(envoltorio)
       ) {
-        reject("movimiento de SOL");
+        reject("SOL movement");
       }
     } else if (i.programId.equals(TOKEN_PROGRAM)) {
       const sincronizar =
@@ -164,15 +164,15 @@ export function buildSwapInstructions({
         i.data[0] === 9 &&
         i.keys[0].pubkey.equals(envoltorio) &&
         i.keys[1].pubkey.equals(usuario);
-      if (!sincronizar && !cerrar) reject("operación de token");
+      if (!sincronizar && !cerrar) reject("token operation");
     } else if (!i.programId.equals(JUPITER_PROGRAM)) {
-      reject("programa desconocido");
+      reject("unknown program");
     }
   }
   const cambio = toInstruction(swap.swapInstruction);
-  if (!cambio.programId.equals(JUPITER_PROGRAM)) reject("programa de cambio");
+  if (!cambio.programId.equals(JUPITER_PROGRAM)) reject("swap program");
   if (!cambio.keys.some((c) => c.pubkey.equals(destino))) {
-    reject("el destino no es la colecta");
+    reject("the destination is not the collection");
   }
 
   return [
