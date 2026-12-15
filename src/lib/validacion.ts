@@ -16,17 +16,17 @@ const campos = {
   title: z
     .string()
     .trim()
-    .min(1, "El título es obligatorio.")
-    .max(60, "El título admite hasta 60 caracteres."),
+    .min(1, "A title is required.")
+    .max(60, "The title allows up to 60 characters."),
   description: z
     .string()
     .trim()
-    .max(280, "La descripción admite hasta 280 caracteres."),
+    .max(280, "The description allows up to 280 characters."),
   imageUrl: z
     .union([
       z.literal(""),
       z
-        .url({ protocol: /^https$/, error: "La imagen debe ser una URL https." })
+        .url({ protocol: /^https$/, error: "The image must be an https URL." })
         .max(500),
     ])
     .nullable()
@@ -34,25 +34,38 @@ const campos = {
   goalUsd: z.string().transform((texto, ctx) => {
     const unidades = toUnits(texto);
     if (unidades === null || unidades > MAXIMO_META) {
-      ctx.addIssue("El objetivo debe ser un monto mayor que cero.");
+      ctx.addIssue("The goal must be an amount greater than zero.");
       return z.NEVER;
     }
     return unidades;
   }),
   deadline: z.iso
-    .datetime({ offset: true, error: "La fecha límite no es válida." })
+    .datetime({ offset: true, error: "The deadline is not valid." })
     .transform((v) => new Date(v))
-    .refine((v) => v.getTime() > Date.now(), "La fecha límite ya pasó."),
+    .refine((v) => v.getTime() > Date.now(), "The deadline has already passed."),
+  splitCount: z
+    .string()
+    .trim()
+    .transform((texto, ctx) => {
+      if (!texto) return null;
+      const personas = Number(texto);
+      if (!Number.isInteger(personas) || personas < 1 || personas > 1000) {
+        ctx.addIssue("The number of people must be between 1 and 1000.");
+        return z.NEVER;
+      }
+      return personas;
+    }),
   organizerWallet: z
     .string()
     .trim()
-    .refine(isWallet, "La dirección que recibe los aportes no es válida."),
+    .refine(isWallet, "The receiving address is not valid."),
 };
 
 export const nuevaColecta = z.object({
   ...campos,
   description: campos.description.default(""),
   imageUrl: campos.imageUrl.default(null),
+  splitCount: campos.splitCount.default(null),
 });
 
 export const cambiosColecta = z
@@ -77,6 +90,13 @@ export const pedidoCotizacion = z.object({
 
 export const pedidoAporte = pedidoCotizacion.extend({
   method: z.enum(["wallet", "qr"]).default("wallet"),
+  /** Wallet instalada con la que se paga; sin ella, la de la cuenta. */
+  payerWallet: z.string().refine(isWallet, "The wallet address is not valid.").optional(),
+});
+
+export const pedidoPago = z.object({
+  account: z.string().refine(isWallet, "The wallet address is not valid."),
+  amount: z.string().max(30),
 });
 
 export const pedidoConfirmacion = z.object({
@@ -88,6 +108,6 @@ export const cambiosPerfil = z.object({
   displayName: z
     .string()
     .trim()
-    .max(40, "El nombre admite hasta 40 caracteres.")
+    .max(40, "The name allows up to 40 characters.")
     .transform((v) => v || null),
 });
