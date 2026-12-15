@@ -1,3 +1,4 @@
+import { formatPercentage, getPercentage } from "@/components/colecta";
 import {
   buildOrcaInstructions,
   lamportsFor,
@@ -318,5 +319,16 @@ describe("cambio SOL -> USDC en devnet (Orca)", () => {
       ({ meta: { preTokenBalances: [saldo(pre)], postTokenBalances: [saldo(post)] } }) as never;
     expect(getSwappedLamports(tx("100", "600"))).toBe(BigInt(500));
     expect(getSwappedLamports(tx("100", "100"))).toBeNull();
+  });
+});
+
+describe("porcentaje de avance", () => {
+  const avance = (totalUsdc: number) =>
+    formatPercentage(getPercentage({ totalUsdc, goalUsd: 100_000_000 }));
+
+  it("muestra dos decimales sin redondear hacia arriba", () => {
+    expect(avance(22_894_991)).toBe("22,89%");
+    expect(avance(22_000_000)).toBe("22%");
+    expect(avance(99_999_999)).toBe("99,99%");
   });
 });
