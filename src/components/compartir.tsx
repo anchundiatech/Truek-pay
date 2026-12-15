@@ -2,8 +2,6 @@
 
 import { useRef, useState } from "react";
 import { Copy, Download, MessageCircle, QrCode, Share2 } from "lucide-react";
-import { useQuery } from "@/lib/api";
-import { fromUnits, toLamports, toUnits } from "@/lib/montos";
 import { buildPayLink } from "@/lib/solana/pay-url";
 import { QrCodeImage } from "./codigo-qr";
 
@@ -28,11 +26,8 @@ export function Share({
   const [typed, setAmount] = useState<string | null>(null);
   const amount = typed ?? share ?? "";
   const pagar = modo === "pagar" && payUrl !== null;
-  const precio = useQuery<{ usd: number }>("/api/prices/sol").datos?.usd ?? null;
-  const valor = toUnits(amount);
-  const enSol = valor && precio ? fromUnits(toLamports(valor, precio), 9) : null;
   const enlacePago = payUrl
-    ? buildPayLink({ appUrl: url, colectaId, transferUrl: payUrl, amount, solPrice: precio })
+    ? buildPayLink({ appUrl: url, colectaId, transferUrl: payUrl, amount })
     : null;
   const qr = pagar ? enlacePago : url;
 
@@ -154,15 +149,15 @@ export function Share({
           )}
           {pagar && qr && !url.startsWith("https:") && (
             <p className="mt-2 text-xs font-semibold">
-              Testing on devnet? Switch the wallet to devnet first: this QR does not
-              set the network, so a mainnet wallet would send real SOL.
+              This QR does not set the network. Switch the wallet to devnet before
+              scanning.
             </p>
           )}
           <p className="mt-2 text-xs opacity-70">
             {!pagar
               ? "Scan with your phone camera to open this page."
               : qr
-                ? `Each friend sends about ${enSol} SOL. Scan with the scanner inside the wallet, on the same network as this app.`
+                ? "Each friend pays in USDC. Scan with the scanner inside the wallet, on the same network as this app."
                 : "Enter how much each friend pays to create the QR code."}
           </p>
           <button
