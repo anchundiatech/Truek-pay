@@ -5,7 +5,6 @@ import {
   Keypair,
   PublicKey,
   SendTransactionError,
-  SystemProgram,
   VersionedTransaction,
 } from "@solana/web3.js";
 import { getBase58Decoder } from "@solana/kit";
@@ -16,22 +15,12 @@ import {
   type User,
 } from "@/generated/prisma/client";
 import { getSolPrice } from "@/lib/coingecko";
-import {
-  getMarkets,
-  prepareSwap,
-  SOL_MINT,
-  type SwapJupiter,
-} from "@/lib/jupiter";
-import { toUnits, fromUnits, toLamports } from "@/lib/montos";
-import {
-  compileTransaction,
-  getAssociatedAccount,
-  buildSwapInstructions,
-  buildUsdcInstructions,
-} from "@/lib/solana/transacciones";
+import { SOL_MINT } from "@/lib/jupiter";
+import { toUnits, fromUnits } from "@/lib/montos";
+import { compileTransaction, buildUsdcInstructions } from "@/lib/solana/transacciones";
 import { getCollectionReference } from "@/lib/solana/pay";
 import { retryUntilSimulates } from "@/lib/solana/reintentos";
-import { verifyContribution, verifySolPayment } from "@/lib/solana/verificar";
+import { getSwappedLamports, verifyContribution } from "@/lib/solana/verificar";
 import type { AporteDto, AportePreparado, Cotizacion } from "@/lib/tipos";
 import {
   pedidoAporte,
@@ -49,10 +38,11 @@ import {
 import { getConfig } from "./config";
 import { db } from "./db";
 import { ErrorApi } from "./errores";
+import { buildSolSwap, getLamportsFor, type Intercambio } from "./intercambio";
 import { syncUser } from "./usuarios";
 
 const SIN_SWAP =
-  "SOL payments are converted to USDC on mainnet. On the test network you can contribute with USDC.";
+  "SOL cannot be converted with this USDC mint. Contribute with USDC.";
 
 export const getConnection = () => new Connection(getConfig().rpcUrl, "confirmed");
 
@@ -83,8 +73,9 @@ async function calculateQuote(
   texto: string,
   excluir: string[] = [],
   pagador?: string,
-): Promise<{ quote: Cotizacion; swap: SwapJupiter | null }> {
-  const { red, usdcMint, swapDisponible } = getConfig();
+  referenciaAporte = Keypair.generate().publicKey,
+): Promise<{ quote: Cotizacion; swap: Intercambio | null }> {
+  const { red, swapDisponible } = getConfig();
   const unidades = toUnits(texto, token === "SOL" ? 9 : 6);
   const minimo = BigInt(token === "SOL" ? 1_000_000 : 10_000);
   if (unidades === null || unidades < minimo) {
@@ -138,30 +129,20 @@ async function calculateQuote(
   }
 
   const walletAddress = pagador ?? (await withWallet(usuario)).walletAddress;
-  const mint = new PublicKey(usdcMint);
-  const swap = await prepareSwap({
+  const swap = await buildSolSwap({
+    usuario: new PublicKey(walletAddress),
+    organizador: new PublicKey(colecta.organizerWallet),
+    referencia: referenciaAporte,
     lamports: unidades,
-    usdcMint,
-    usuario: walletAddress,
-    cuentaDestino: getAssociatedAccount(
-      new PublicKey(colecta.organizerWallet),
-      mint,
-    ).toBase58(),
+    estimado,
     excluir,
   });
-  // Si el cambio rinde mucho menos que la referencia, no se ofrece.
-  if (Number(swap.otherAmountThreshold) < estimado * 0.95) {
-    throw new ErrorApi(
-      409,
-      "The quote is too far from the reference price. Try again later.",
-    );
-  }
   return {
     swap,
     quote: {
       ...referencia,
       estimatedUsdc: Number(swap.outAmount),
-      minOutputUsdc: Number(swap.otherAmountThreshold),
+      minOutputUsdc: Number(swap.minOutAmount),
       available: true,
       reason: null,
     },
@@ -199,7 +180,7 @@ export async function prepareContribution(
   }
   const referencia = Keypair.generate().publicKey;
   let quote: Cotizacion;
-  let swap: SwapJupiter | null = null;
+  let swap: Intercambio | null = null;
   let transaccion: string | null = null;
   let payUrl: string | null = null;
   let lastValidBlockHeight: number | null = null;
@@ -212,6 +193,7 @@ export async function prepareContribution(
       datos.amount,
       excluir,
       datos.payerWallet,
+      referencia,
     );
     if (!r.quote.available) throw new ErrorApi(409, r.quote.reason!);
     return r;
@@ -243,26 +225,18 @@ export async function prepareContribution(
     // Se simula antes de pedir la firma: nadie firma algo que va a fallar.
     const intento = await retryUntilSimulates(async (excluir) => {
       const actual = await quoteNow(excluir);
-      const instrucciones = actual.swap
-        ? buildSwapInstructions({
-            swap: actual.swap,
-            usuario: de,
-            organizador: para,
-            usdcMint: mint,
-            referencia,
-          })
-        : buildUsdcInstructions({
+      const compilada = await compileTransaction(
+        rpc,
+        de,
+        actual.swap?.instrucciones ??
+          buildUsdcInstructions({
             de,
             para,
             mint,
             referencia,
             monto: BigInt(actual.quote.inputAmount),
-          });
-      const compilada = await compileTransaction(
-        rpc,
-        de,
-        instrucciones,
-        actual.swap?.addressesByLookupTableAddress ?? {},
+          }),
+        actual.swap?.tablas ?? {},
       );
       const { value } = await rpc.simulateTransaction(
         VersionedTransaction.deserialize(
@@ -283,7 +257,7 @@ export async function prepareContribution(
         fallo: value.err,
         rutaFallida,
         viable: !value.err,
-        mercados: rutaFallida ? getMarkets(actual.swap!) : [],
+        mercados: rutaFallida ? actual.swap!.mercados : [],
       };
     });
     if (intento.fallo) {
@@ -336,11 +310,11 @@ export async function prepareContribution(
 }
 
 /**
- * Pago sin cuenta: envía SOL por el valor en USDC indicado. Lo firma y envía la
- * wallet (o el navegador).
+ * Pago sin cuenta. `amount` son los USDC que se quieren aportar; con SOL se
+ * cambian a USDC en la misma transacción. La firma y la envía la wallet.
  */
 export async function buildWalletPayment(clave: string, entrada: unknown) {
-  const { account, amount } = pedidoPago.parse(entrada);
+  const { account, amount, token } = pedidoPago.parse(entrada);
   const colecta = await findOpenCollection(clave);
   if (account === colecta.organizerWallet) {
     throw new ErrorApi(409, "The organizer cannot contribute to their own collection.");
@@ -349,36 +323,61 @@ export async function buildWalletPayment(clave: string, entrada: unknown) {
   if (valor === null || valor < BigInt(10_000) || valor > BigInt("1000000000000")) {
     throw new ErrorApi(400, "The amount must be at least 0.01 USDC.");
   }
-  const { precio } = await getSolPrice();
-  const lamports = toLamports(valor, precio);
+  const { red, usdcMint, swapDisponible } = getConfig();
   const de = new PublicKey(account);
-  const rpc = getConnection();
-  const envio = SystemProgram.transfer({
-    fromPubkey: de,
-    toPubkey: new PublicKey(colecta.organizerWallet),
-    lamports,
-  });
+  const para = new PublicKey(colecta.organizerWallet);
   // Referencia fija de la colecta: así se registra al consultarla.
-  envio.keys.push({
-    pubkey: new PublicKey(getCollectionReference(colecta.id)),
-    isSigner: false,
-    isWritable: false,
-  });
-  const { transaccion, lastValidBlockHeight } = await compileTransaction(rpc, de, [envio]);
+  const referencia = new PublicKey(getCollectionReference(colecta.id));
+  const rpc = getConnection();
+
+  let swap: Intercambio | null = null;
+  let lamports: bigint | null = null;
+  if (token === "SOL") {
+    if (!swapDisponible) throw new ErrorApi(409, SIN_SWAP);
+    lamports = await getLamportsFor(valor);
+    const { precio } = await getSolPrice();
+    swap = await buildSolSwap({
+      usuario: de,
+      organizador: para,
+      referencia,
+      lamports,
+      estimado: Math.round((Number(lamports) / 1000) * precio),
+    });
+  }
+
+  const { transaccion, lastValidBlockHeight } = await compileTransaction(
+    rpc,
+    de,
+    swap?.instrucciones ??
+      buildUsdcInstructions({
+        de,
+        para,
+        mint: new PublicKey(usdcMint),
+        referencia,
+        monto: valor,
+      }),
+    swap?.tablas ?? {},
+  );
   const tx = VersionedTransaction.deserialize(Buffer.from(transaccion, "base64"));
   const { value } = await rpc.simulateTransaction(tx, {
     sigVerify: false,
     commitment: "confirmed",
   });
   if (value.err) {
-    throw new ErrorApi(409, `Insufficient balance: you need ${fromUnits(lamports, 9)} SOL plus the fee.`);
+    throw new ErrorApi(
+      409,
+      lamports
+        ? `The swap failed in simulation. You need ${fromUnits(lamports, 9)} SOL plus about 0.01 SOL for accounts and fees.`
+        : "Insufficient balance: you need USDC and a little SOL for the fee.",
+    );
   }
   return {
     transaction: transaccion,
     blockhash: tx.message.recentBlockhash,
     lastValidBlockHeight,
-    network: getConfig().red,
-    lamports: Number(lamports),
+    network: red,
+    lamports: lamports === null ? null : Number(lamports),
+    minOutputUsdc: Number(swap?.minOutAmount ?? valor),
     /** Lo muestra la wallet que escanea el QR. */
     message: colecta.title,
   };
@@ -524,7 +523,7 @@ async function checkAnonymousPayments(collectionId: string) {
   const rpc = getConnection();
   const nivel = esMainnet ? "finalized" : "confirmed";
   const firmas = (
-    await rpc.getSignaturesForAddress(new PublicKey(referencia), { limit: 20 }, nivel)
+    await rpc.getSignaturesForAddress(new PublicKey(referencia), { limit: 100 }, nivel)
   ).map((f) => f.signature);
   if (!firmas.length) return;
 
@@ -543,40 +542,61 @@ async function checkAnonymousPayments(collectionId: string) {
       maxSupportedTransactionVersion: 0,
     });
     if (!tx) continue;
-    const esperado = { organizador: colecta.organizerWallet, referencia };
-    let resultado = verifyContribution(tx, { ...esperado, usdcMint, minimo: BigInt(1) });
-    let token: "USDC" | "SOL" = "USDC";
-    if (!resultado.ok) {
-      resultado = verifySolPayment(tx, esperado);
-      token = "SOL";
-    }
-    if (!resultado.ok) continue;
-    // El SOL se muestra en USDC, al precio de cuando se registra.
-    const precio = token === "SOL" ? (await getSolPrice()).precio : null;
-    const valor = precio
-      ? BigInt(Math.round((Number(resultado.recibido) / 1000) * precio))
-      : resultado.recibido;
-    if (valor <= BigInt(0)) continue;
-    const { count } = await db().contribution.createMany({
-      data: {
-        collectionId,
-        userId: colecta.creatorId,
-        network: red,
-        inputToken: token,
-        inputAmount: resultado.recibido,
-        referencePriceUsd: precio,
-        estimatedUsd: valor,
-        minOutputUsdc: BigInt(1),
-        outputUsdc: valor,
-        reference: referencia,
-        payerWallet: resultado.pagador,
-        transactionSignature: firma,
-        status: "CONFIRMED",
-        confirmedAt: new Date(),
-      },
-      skipDuplicates: true,
+    // Solo cuenta el USDC que la cadena muestra recibido: un envío de SOL sin
+    // cambio no suma.
+    const resultado = verifyContribution(tx, {
+      organizador: colecta.organizerWallet,
+      usdcMint,
+      referencia,
+      minimo: BigInt(1),
     });
-    cambio ||= count > 0;
+    if (!resultado.ok) continue;
+    const lamports = getSwappedLamports(tx);
+    const precio = lamports
+      ? await getSolPrice().then((p) => p.precio).catch(() => null)
+      : null;
+    try {
+      await db().contribution.create({
+        data: {
+          collectionId,
+          userId: colecta.creatorId,
+          network: red,
+          inputToken: lamports ? "SOL" : "USDC",
+          inputAmount: lamports ?? resultado.recibido,
+          referencePriceUsd: precio,
+          estimatedUsd: precio
+            ? BigInt(Math.round((Number(lamports) / 1000) * precio))
+            : resultado.recibido,
+          minOutputUsdc: BigInt(1),
+          outputUsdc: resultado.recibido,
+          reference: referencia,
+          payerWallet: resultado.pagador,
+          transactionSignature: firma,
+          status: "CONFIRMED",
+          confirmedAt: new Date(),
+          ...(lamports
+            ? {
+                swap: {
+                  create: {
+                    inputMint: SOL_MINT,
+                    outputMint: usdcMint,
+                    inputAmount: lamports,
+                    outputAmount: resultado.recibido,
+                    transactionSignature: firma,
+                    status: "CONFIRMED" as const,
+                  },
+                },
+              }
+            : {}),
+        },
+      });
+      cambio = true;
+    } catch (error) {
+      // Otra consulta simultánea ya la registró.
+      const repetida =
+        error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
+      if (!repetida) throw error;
+    }
   }
   if (cambio) await recalculate(collectionId);
 }
@@ -588,6 +608,8 @@ export async function reconcile(collectionId: string) {
     where: {
       collectionId,
       network: getConfig().red,
+      // Los pagos sin sesión ya se revisaron arriba.
+      reference: { not: getCollectionReference(collectionId) },
       OR: [
         { status: "PENDING" },
         {
