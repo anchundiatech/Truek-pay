@@ -17,13 +17,13 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   metadataBase: new URL(getAppUrl()),
   title: { default: "TRUEK PAY", template: "%s · TRUEK PAY" },
-  description: "Colectas en grupo. Juntos hacemos más.",
+  description: "Group collections. Together we do more.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
-      lang="es"
+      lang="en"
       data-theme="truek"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
