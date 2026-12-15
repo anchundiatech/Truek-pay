@@ -15,6 +15,15 @@ export function fromUnits(unidades: bigint | number, decimales = 6): string {
   return decimal ? `${entero}.${decimal}` : entero;
 }
 
+/** Cuota de cada persona, redondeada al centavo hacia arriba para llegar a la meta. */
+export function splitAmount(total: number, personas: number): string {
+  return fromUnits(Math.ceil(total / personas / 10_000) * 10_000);
+}
+
+/** Lamports que valen `usdc` (millonésimas) al precio dado en USD por SOL. */
+export const toLamports = (usdc: bigint, precio: number) =>
+  BigInt(Math.ceil((Number(usdc) * 1000) / precio));
+
 export const formatUsd = (millonesimas: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
     millonesimas / 1e6,
