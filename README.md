@@ -1,6 +1,34 @@
 # TRUEK PAY
 
-**Together, we make more possible.** Group fundraisers for gifts, trips, celebrations, emergencies, and shared expenses, with USDC payments on Solana.
+**Together, we make more possible.**
+
+Group fundraisers on Solana. One person creates a fundraiser, shares a link or QR code, and friends pay their share in USDC from their own wallet, with no account needed. The money goes straight to the organizer's wallet, and the total comes only from payments verified on-chain.
+
+[![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Solana](https://img.shields.io/badge/Solana-devnet-9945FF?logo=solana&logoColor=white)](https://solana.com)
+[![Prisma](https://img.shields.io/badge/Prisma-7-2D3748?logo=prisma&logoColor=white)](https://www.prisma.io)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-database-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org)
+[![Privy](https://img.shields.io/badge/Auth-Privy-6A6FF5)](https://privy.io)
+[![pnpm](https://img.shields.io/badge/pnpm-12-F69220?logo=pnpm&logoColor=white)](https://pnpm.io)
+[![Node](https://img.shields.io/badge/Node-%E2%89%A522-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org)
+[![Tests](https://img.shields.io/badge/tests-Vitest-6E9F18?logo=vitest&logoColor=white)](https://vitest.dev)
+
+## Contents
+
+- [The Problem](#the-problem)
+- [How It Works](#how-it-works)
+- [Features](#features)
+- [Quick Start](#quick-start)
+- [Architecture](#architecture)
+- [Project Structure](#project-structure)
+- [Configuration](#configuration)
+- [Solana and Payments](#how-solana-is-used)
+- [API](#api)
+- [Testing](#testing)
+- [Demo and Deployment](#running-the-demo-devnet)
+- [Known Limitations](#known-limitations)
 
 ## The Problem
 
@@ -10,9 +38,12 @@ Collecting money from multiple people often ends up involving scattered transfer
 | -------------------------------- | -------------------------------- | ------------------------- |
 | ![Public Page](docs/publica.png) | ![Dashboard](docs/dashboard.png) | ![Mobile](docs/movil.png) |
 
-Screenshots captured against a local validator using a test login.
+## How It Works
 
-**Live Demo:** Not available yet (the project has not been deployed).
+1. **The organizer** logs in with email (Privy creates an embedded wallet), then creates a fundraiser: title, goal in USDC, optional number of people to split it, and the wallet that will receive the money.
+2. **The organizer shares** the public page `/c/<slug>` or its QR code.
+3. **Each friend** opens the link or scans the QR and chooses to pay in USDC, or in SOL (swapped to USDC inside the same transaction). They sign in their own wallet (Phantom, Solflare, Backpack). No account is needed.
+4. **The server verifies** on-chain how much USDC actually reached the organizer and updates the total. Nothing the browser says is trusted.
 
 ## Features
 
@@ -40,24 +71,61 @@ Browser ── Privy token ──> Route Handlers (src/app/api)
 
 The browser never determines destinations or payment statuses. The server builds every transaction and counts only the USDC that the chain shows as received by the organizer. Amounts are stored as integers (millionths of USDC/USD and SOL lamports).
 
-**Tech Stack:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, daisyUI, Prisma 7, PostgreSQL, Zod, Privy, `@solana/web3.js`, Vitest, pnpm.
+**Tech Stack:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, daisyUI, Prisma 7, PostgreSQL, Zod, Privy, `@solana/web3.js`, `@solana/kit`, Orca Whirlpools SDK, Vitest, pnpm.
 
-## Installation
+## Project Structure
 
-You need Node.js 22 or higher, pnpm, and PostgreSQL.
+```text
+src/
+├─ app/            pages and Route Handlers (api/)
+│  ├─ c/[slug]     public fundraiser page (no login)
+│  └─ dashboard, colectas, aportes, wallet, profile   private pages
+├─ components/     UI (sidebar, wallet payment, public page)
+└─ lib/
+   ├─ server/      business rules, permissions, database
+   ├─ solana/      build and verify transactions, Solana Pay, Orca
+   ├─ coingecko/   price reference
+   └─ jupiter/     mainnet swaps
+prisma/            schema and migrations
+tests/             unit, API and live devnet tests
+docs/              screenshots
+```
+
+## Quick Start
+
+You need Node.js 22 or higher, pnpm, a PostgreSQL database, and a free [Privy](https://dashboard.privy.io) app.
 
 ```bash
 pnpm install              # also generates the Prisma client
-cp .env.example .env.local
+cp .env.example .env.local   # then fill in the three required values below
 pnpm db:deploy            # creates the database tables
 pnpm dev
 ```
 
-Open <http://localhost:3000>.
+Open <http://localhost:3000>. Everything runs on **devnet** by default, so no real money is involved.
 
-## Environment Variables
+## Configuration
 
-They are documented in [`.env.example`](.env.example). The minimum required to run the application is: `DATABASE_URL`, `NEXT_PUBLIC_PRIVY_APP_ID`, and `PRIVY_APP_SECRET`.
+All variables are documented in [`.env.example`](.env.example). Only three are required:
+
+| Variable                   | What it is                                                   |
+| -------------------------- | ------------------------------------------------------------ |
+| `DATABASE_URL`             | PostgreSQL connection string                                 |
+| `NEXT_PUBLIC_PRIVY_APP_ID` | Privy App ID (public)                                        |
+| `PRIVY_APP_SECRET`         | Privy App Secret (server only, never exposed to the browser) |
+
+Useful optional ones: `SOLANA_NETWORK` (`devnet` by default), `SOLANA_RPC_URL` (your own RPC endpoint), `NEXT_PUBLIC_APP_URL` (public URL used for links and previews), `COINGECKO_API_KEY`, `JUPITER_API_KEY`.
+
+### Scripts
+
+| Command                        | What it does                   |
+| ------------------------------ | ------------------------------ |
+| `pnpm dev`                     | Development server             |
+| `pnpm build` / `pnpm start`    | Production build and server    |
+| `pnpm lint` / `pnpm typecheck` | ESLint and TypeScript checks   |
+| `pnpm test`                    | Unit and API tests (Vitest)    |
+| `pnpm db:migrate`              | Create a development migration |
+| `pnpm db:deploy`               | Apply existing migrations      |
 
 ## Database
 
@@ -101,10 +169,10 @@ In both, funds go directly to the organizer's USDC account. A signature can only
 
 ### SOL to USDC
 
-| Network | Provider | Notes |
-| --- | --- | --- |
-| devnet | Orca Whirlpool `5GPCnpWwoDayCP5FVCJT1cS7dePufC5FrjPTVvPoUYnm` | Jupiter does not serve devnet. Public test pool with very little liquidity: its price is far from the market and moves with each swap. Only small amounts work. |
-| mainnet-beta | Jupiter Swap API v2 (`/swap/v2/build`) | Instructions are reviewed before signing. |
+| Network      | Provider                                                                                  | Notes                                                                                                                                                           |
+| ------------ | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| devnet       | Orca Whirlpool `5GPCnpWwoDayCP5FVCJT1cS7dePufC5FrjPTVvPoUYnm` (via `@orca-so/whirlpools`) | Jupiter does not serve devnet. Public test pool with very little liquidity: its price is far from the market and moves with each swap. Only small amounts work. |
+| mainnet-beta | Jupiter Swap API v2 (`/swap/v2/build`)                                                    | Instructions are reviewed before signing.                                                                                                                       |
 
 The swap and the deposit happen in one transaction: if the swap fails, nothing is charged or counted.
 
