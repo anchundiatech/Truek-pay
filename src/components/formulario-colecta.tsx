@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { getErrorMessage, useApi } from "@/lib/api";
-import { fromUnits } from "@/lib/montos";
+import { fromUnits, splitAmount, toUnits } from "@/lib/montos";
 import type { ColectaDto } from "@/lib/tipos";
 import { Notice } from "./aviso";
 
@@ -34,6 +34,13 @@ export function CollectionForm({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const destino = typedDestination ?? wallet ?? "";
+  const [meta, setMeta] = useState(colecta ? fromUnits(colecta.goalUsd) : "");
+  const [personas, setPersonas] = useState(String(colecta?.splitCount ?? ""));
+  const unidades = toUnits(meta);
+  const cuota =
+    unidades && Number(personas) >= 1 && Number.isInteger(Number(personas))
+      ? splitAmount(Number(unidades), Number(personas))
+      : null;
 
   async function submit(evento: React.SubmitEvent<HTMLFormElement>) {
     evento.preventDefault();
@@ -44,13 +51,14 @@ export function CollectionForm({
     // La fecha límite incluye todo el día elegido, en la hora local.
     const limite = new Date(`${dia}T23:59:59`);
     if (Number.isNaN(limite.getTime()) || limite.getTime() < Date.now()) {
-      return setError("La fecha límite ya pasó.");
+      return setError("The deadline has already passed.");
     }
     const datos = {
       title: getText("title"),
       description: getText("description"),
       imageUrl: getText("imageUrl"),
       goalUsd: getText("goalUsd"),
+      splitCount: personas,
       deadline: limite.toISOString(),
       organizerWallet: destino.trim(),
     };
@@ -63,6 +71,8 @@ export function CollectionForm({
       );
       if (!colecta) {
         formulario.reset();
+        setMeta("");
+        setPersonas("");
         setDestination(null);
       }
       onSave(guardada);
@@ -80,40 +90,40 @@ export function CollectionForm({
         onSubmit={submit}
         className="max-w-xl space-y-2 rounded-2xl border border-base-300 bg-base-100 p-6 md:p-8"
       >
-        <Field titulo="Nombre de la colecta">
+        <Field titulo="Collection name">
           <input
             name="title"
             required
             maxLength={60}
             defaultValue={colecta?.title}
-            placeholder="Ej. Viaje de graduación"
-            className="input w-full rounded-xl"
+            placeholder="Graduation trip"
+            className="input w-full"
           />
         </Field>
-        <Field titulo="Descripción">
+        <Field titulo="Description">
           <textarea
             name="description"
             rows={4}
             maxLength={280}
             defaultValue={colecta?.description}
-            placeholder="Cuéntales a tus amigos para qué es la colecta..."
-            className="textarea w-full rounded-xl"
+            placeholder="What the money is for"
+            className="textarea w-full"
           />
         </Field>
-        <Field titulo="Imagen (opcional)">
+        <Field titulo="Image (optional)">
           <input
             name="imageUrl"
             type="url"
             maxLength={500}
             defaultValue={colecta?.imageUrl ?? ""}
             placeholder="https://…"
-            className="input w-full rounded-xl"
+            className="input w-full"
           />
         </Field>
         <div className="grid gap-2 sm:grid-cols-2 sm:gap-5">
-          <Field titulo="Objetivo de recaudación">
-            <label className="input w-full rounded-xl">
-              <span className="opacity-60">$</span>
+          <Field titulo="Fundraising goal">
+            <label className="input w-full">
+              <span className="opacity-70">$</span>
               <input
                 name="goalUsd"
                 type="number"
@@ -121,44 +131,64 @@ export function CollectionForm({
                 min="0.01"
                 step="0.01"
                 inputMode="decimal"
-                defaultValue={colecta && fromUnits(colecta.goalUsd)}
+                value={meta}
+                onChange={(e) => setMeta(e.target.value)}
                 placeholder="500.00"
               />
-              <span className="text-xs font-semibold opacity-60">USD</span>
+              <span className="text-xs font-semibold opacity-70">USD</span>
             </label>
           </Field>
-          <Field titulo="Fecha límite">
+          <Field titulo="Deadline">
             <input
               name="deadline"
               type="date"
               required
               min={hoy}
-              aria-label="Fecha límite"
+              aria-label="Deadline"
               defaultValue={colecta && toLocalDate(new Date(colecta.deadline))}
-              className="input w-full rounded-xl"
+              className="input w-full"
             />
           </Field>
         </div>
-        <Field titulo="Wallet que recibe los aportes">
+        <Field titulo="People splitting it (optional)">
+          <input
+            type="number"
+            min="1"
+            max="1000"
+            step="1"
+            inputMode="numeric"
+            aria-label="People splitting it"
+            placeholder="4"
+            value={personas}
+            onChange={(e) => setPersonas(e.target.value)}
+            className="input w-full"
+          />
+          <p className="label whitespace-normal">
+            {cuota
+              ? `Each person pays ${cuota} USDC.`
+              : "Leave it empty to let everyone choose their amount."}
+          </p>
+        </Field>
+        <Field titulo="Receiving wallet">
           <input
             required
             spellCheck={false}
             autoComplete="off"
-            aria-label="Wallet receptora"
-            placeholder="Dirección de Solana"
+            aria-label="Receiving wallet"
+            placeholder="Solana address"
             value={destino}
             onChange={(e) => setDestination(e.target.value)}
-            className="input w-full rounded-xl font-mono"
+            className="input w-full font-mono"
           />
           <p className="label whitespace-normal">
-            El dinero llega directo a esta dirección, en USDC.
+            Money goes straight to this address, in USDC.
             {wallet && destino !== wallet && (
               <button
                 type="button"
                 className="link ml-1"
                 onClick={() => setDestination(wallet)}
               >
-                Usar mi wallet
+                Use my wallet
               </button>
             )}
           </p>
@@ -167,11 +197,11 @@ export function CollectionForm({
           {children}
           <button
             type="submit"
-            className="btn btn-primary rounded-xl"
+            className="btn btn-primary"
             disabled={submitting}
           >
             {submitting && <span className="loading loading-spinner loading-sm" />}
-            {colecta ? "Guardar cambios" : "Crear colecta"}
+            {colecta ? "Save changes" : "Create collection"}
           </button>
         </div>
       </form>
