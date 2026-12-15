@@ -21,7 +21,7 @@ function getBearerToken(peticion: Request) {
 
 export async function requireUser(peticion: Request): Promise<User> {
   const valor = getBearerToken(peticion);
-  if (!valor) throw new ErrorApi(401, "Inicia sesión para continuar.");
+  if (!valor) throw new ErrorApi(401, "Sign in to continue.");
   const privyUserId = await verifyToken(valor);
   const usuario = await db().user.findUnique({ where: { privyUserId } });
   return usuario ?? syncUser(privyUserId);
