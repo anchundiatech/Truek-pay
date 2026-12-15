@@ -7,7 +7,7 @@ import { Send } from "lucide-react";
 import { getErrorMessage, useQuery } from "@/lib/api";
 import { fromUnits, toUnits } from "@/lib/montos";
 import { buildPayLink } from "@/lib/solana/pay-url";
-import { connectExternalWallet, useExternalWallet } from "@/lib/wallet-externa";
+import { connectExternalWallet, useExternalWallets } from "@/lib/wallet-externa";
 import type { Red } from "@/lib/tipos";
 import { Notice } from "./aviso";
 import { QrCodeImage } from "./codigo-qr";
@@ -17,6 +17,7 @@ export function WalletPayment({
   url,
   payUrl,
   share,
+  red,
   onConfirm,
 }: {
   colectaId: string;
@@ -25,9 +26,12 @@ export function WalletPayment({
   payUrl: string | null;
   /** Cuota de cada persona; el monto sale ya escrito. */
   share: string | null;
+  /** Red de la app; los avisos de pruebas solo salen en devnet. */
+  red: Red;
   onConfirm: () => void;
 }) {
-  const hayWallet = useExternalWallet();
+  const wallets = useExternalWallets();
+  const hayWallet = wallets.length > 0;
   const [amount, setAmount] = useState(share ?? "");
   const [token, setToken] = useState<"USDC" | "SOL">("USDC");
   const [busy, setBusy] = useState(false);
@@ -47,12 +51,14 @@ export function WalletPayment({
 
   async function pay(evento: React.SubmitEvent) {
     evento.preventDefault();
+    // El botón pulsado dice con qué wallet pagar.
+    const elegida = (evento.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
     setBusy(true);
     setError(null);
     setRecibo(null);
     setConfirmado(false);
     try {
-      const wallet = await connectExternalWallet();
+      const wallet = await connectExternalWallet(elegida ?? undefined);
       const respuesta = await fetch(`/api/collections/${colectaId}/pay`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -64,12 +70,12 @@ export function WalletPayment({
 
       // La envía esta página, así llega a la red de la app aunque la wallet use otra.
       const { Connection, clusterApiUrl } = await import("@solana/web3.js");
-      const red = datos.network as Red;
-      const rpc = new Connection(clusterApiUrl(red), "confirmed");
+      const redPago = datos.network as Red;
+      const rpc = new Connection(clusterApiUrl(redPago), "confirmed");
       const firma = await rpc.sendRawTransaction(
         Uint8Array.from(atob(firmada), (c) => c.charCodeAt(0)),
       );
-      setRecibo({ firma, red });
+      setRecibo({ firma, red: redPago });
       const { value } = await rpc.confirmTransaction(
         {
           signature: firma,
@@ -99,22 +105,6 @@ export function WalletPayment({
 
   return (
     <div>
-      {error && <Notice>{error}</Notice>}
-      {recibo && (
-        <Notice tipo={confirmado ? "ok" : "info"}>
-          {confirmado
-            ? "Thanks. Your contribution is confirmed."
-            : "Sent. Check the transaction before you pay again."}{" "}
-          <a
-            className="link"
-            href={`https://explorer.solana.com/tx/${recibo.firma}${recibo.red === "devnet" ? "?cluster=devnet" : ""}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            View receipt
-          </a>
-        </Notice>
-      )}
       <div role="group" aria-label="Currency" className="join mb-3">
         {(["USDC", "SOL"] as const).map((t) => (
           <button
@@ -143,17 +133,41 @@ export function WalletPayment({
           />
           <span className="text-xs font-semibold opacity-70">USDC</span>
         </label>
-        {hayWallet && (
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+        {wallets.map((nombre) => (
+          <button
+            key={nombre}
+            type="submit"
+            value={nombre}
+            className="btn btn-primary"
+            disabled={busy}
+          >
             {busy ? (
               <span className="loading loading-spinner loading-sm" />
             ) : (
               <Send size={18} strokeWidth={1.5} />
             )}
-            Contribute
+            Contribute with {nombre}
           </button>
-        )}
+        ))}
       </form>
+      <div className="mt-3">
+        {error && <Notice>{error}</Notice>}
+        {recibo && (
+          <Notice tipo={confirmado ? "ok" : "info"}>
+            {confirmado
+              ? "Thanks. Your contribution is confirmed."
+              : "Sent. Check the transaction before you pay again."}{" "}
+            <a
+              className="link"
+              href={`https://explorer.solana.com/tx/${recibo.firma}${recibo.red === "devnet" ? "?cluster=devnet" : ""}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              View receipt
+            </a>
+          </Notice>
+        )}
+      </div>
       {token === "SOL" && (
         <p className="mt-2 text-sm opacity-70">
           {enSol && precio
@@ -166,8 +180,8 @@ export function WalletPayment({
           <div className="mt-5 text-center">
             <QrCodeImage valor={qr} titulo="Solana Pay QR code" />
             <p className="mt-2 text-sm opacity-70">
-              Scan with the scanner inside your wallet. No account needed. While
-              testing, set the wallet to devnet first.
+              Scan with the scanner inside your wallet. No account needed.
+              {red === "devnet" && " While testing, set the wallet to devnet first."}
             </p>
             <a className="btn btn-ghost btn-sm mt-2" href={qr}>
               Open in my wallet
@@ -175,15 +189,15 @@ export function WalletPayment({
           </div>
         ) : (
           <p className="mt-4 text-sm font-medium">
-            Enter an amount to show the QR code.
+            Enter an amount to show the QR code
           </p>
         ))}
       {!hayWallet && (
         <div className="mt-6 text-center">
           <p className="text-sm opacity-70">
             {token === "SOL"
-              ? "To pay with SOL, open this page inside your wallet."
-              : "Or open this page inside your wallet."}
+              ? "To pay with SOL, open this page inside your wallet"
+              : "Or open this page inside your wallet"}
           </p>
           <div className="mt-2 flex flex-wrap justify-center gap-3">
             <a className="btn btn-sm" href={`https://phantom.app/ul/browse/${destino}?ref=${destino}`}>
