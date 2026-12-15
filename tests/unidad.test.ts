@@ -1,13 +1,22 @@
+import {
+  buildOrcaInstructions,
+  lamportsFor,
+  ORCA_PROGRAM,
+  parsePool,
+  quoteSell,
+} from "@/lib/solana/orca";
+import { getSwappedLamports } from "@/lib/solana/verificar";
+import { buildTestPool } from "./fixtures";
 import { splitAmount } from "@/lib/montos";
 import { buildPayLink } from "@/lib/solana/pay-url";
 import { buildTransferUrl } from "@/lib/solana/pay";
-import { Keypair, SystemProgram, type PublicKey } from "@solana/web3.js";
+import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { describe, expect, it } from "vitest";
 import type { SwapJupiter } from "@/lib/jupiter";
 import { toUnits, fromUnits } from "@/lib/montos";
 import { acceptsContributions, getStatus, createSlug } from "@/lib/server/colectas";
 import { getConfig, USDC_OFICIAL } from "@/lib/server/config";
-import { buildSwapInstructions } from "@/lib/solana/transacciones";
+import { buildSwapInstructions, getAssociatedAccount } from "@/lib/solana/transacciones";
 import { verifyContribution } from "@/lib/solana/verificar";
 import { safePath } from "@/lib/url";
 import { nuevaColecta } from "@/lib/validacion";
@@ -97,7 +106,7 @@ describe("red", () => {
       expect(getConfig()).toMatchObject({
         red: "devnet",
         usdcMint: USDC_OFICIAL.devnet,
-        swapDisponible: false,
+        swapDisponible: true,
       });
     });
     withEnv({ SOLANA_NETWORK: "mainnet-beta", ALLOW_MAINNET: "" }, () => {
@@ -218,17 +227,20 @@ describe("instrucciones de Jupiter", () => {
 describe("enlace Solana Pay", () => {
   const transferUrl = buildTransferUrl({
     destinatario: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+    usdcMint: "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
     referencia: "So11111111111111111111111111111111111111112",
     mensaje: "Viaje a la playa",
   });
   const armar = (appUrl: string, amount: string) =>
-    buildPayLink({ appUrl, colectaId: "c1", transferUrl, amount, solPrice: 100 });
+    buildPayLink({ appUrl, colectaId: "c1", transferUrl, amount });
 
-  it("sin https es una transfer request en SOL por el valor indicado", () => {
+  it("sin https es una transfer request en USDC con el monto", () => {
     const enlace = new URL(armar("http://localhost:3000/c/x", "2.50")!);
     expect(enlace.pathname).toBe("9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM");
-    expect(enlace.searchParams.get("amount")).toBe("0.025");
-    expect(enlace.searchParams.has("spl-token")).toBe(false);
+    expect(enlace.searchParams.get("amount")).toBe("2.5");
+    expect(enlace.searchParams.get("spl-token")).toBe(
+      "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+    );
     expect(enlace.searchParams.get("message")).toBe("Viaje a la playa");
   });
 
@@ -251,5 +263,60 @@ describe("cuota por persona", () => {
   it("redondea al centavo hacia arriba", () => {
     expect(splitAmount(100_000_000, 4)).toBe("25");
     expect(splitAmount(100_000_000, 3)).toBe("33.34");
+  });
+});
+
+describe("cambio SOL -> USDC en devnet (Orca)", () => {
+  const usdc = new PublicKey("4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
+  const pool = parsePool(buildTestPool(usdc, 9), usdc.toBase58());
+
+  it("lee el precio del pool y rechaza otro USDC", () => {
+    expect(pool.rate).toBeCloseTo(9, 6);
+    expect(() =>
+      parsePool(buildTestPool(usdc), Keypair.generate().publicKey.toBase58()),
+    ).toThrow();
+  });
+
+  it("cuenta cuánto mueve el precio un cambio en un pool pequeño", () => {
+    const chico = { ...pool, liquidity: 141_000_000 };
+    const poco = Number(quoteSell(chico, BigInt(1_000_000))) / 1_000_000;
+    const mucho = Number(quoteSell(chico, BigInt(100_000_000))) / 100_000_000;
+    expect(mucho).toBeLessThan(poco * 0.95);
+    // Lo pedido para recibir 0,5 USDC rinde, como mínimo, 0,5 USDC.
+    const lamports = lamportsFor(chico, BigInt(500_000))!;
+    expect(Number(quoteSell(chico, lamports))).toBeGreaterThanOrEqual(499_999);
+    expect(lamportsFor(chico, BigInt(10) ** BigInt(12))).toBeNull();
+  });
+
+  it("deposita en la cuenta del organizador y lleva la referencia", () => {
+    const usuario = Keypair.generate().publicKey;
+    const organizador = Keypair.generate().publicKey;
+    const referencia = Keypair.generate().publicKey;
+    const instrucciones = buildOrcaInstructions({
+      pool,
+      usuario,
+      organizador,
+      usdcMint: usdc,
+      referencia,
+      lamports: BigInt(50_000_000),
+      minimo: BigInt(440_000),
+    });
+    const cambio = instrucciones.find((i) => i.programId.equals(ORCA_PROGRAM))!;
+    expect(cambio.keys[5].pubkey).toEqual(getAssociatedAccount(organizador, usdc));
+    expect(cambio.data.readBigUInt64LE(8)).toBe(BigInt(50_000_000));
+    expect(cambio.data.readBigUInt64LE(16)).toBe(BigInt(440_000));
+    expect(instrucciones.at(-1)!.keys.some((k) => k.pubkey.equals(referencia))).toBe(true);
+  });
+
+  it("distingue un cambio desde SOL de un envío sin cambio", () => {
+    const saldo = (amount: string) => ({
+      accountIndex: 3,
+      mint: "So11111111111111111111111111111111111111112",
+      uiTokenAmount: { amount },
+    });
+    const tx = (pre: string, post: string) =>
+      ({ meta: { preTokenBalances: [saldo(pre)], postTokenBalances: [saldo(post)] } }) as never;
+    expect(getSwappedLamports(tx("100", "600"))).toBe(BigInt(500));
+    expect(getSwappedLamports(tx("100", "100"))).toBeNull();
   });
 });
