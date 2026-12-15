@@ -157,7 +157,7 @@ export function ContributionList({
             <p className="font-semibold">
               {a.outputUsdc === null
                 ? "—"
-                : `${formatUsd(a.outputUsdc)} USDC`}
+                : `${(a.outputUsdc / 1e6).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDC`}
             </p>
             {privado && Tag(estadosAporte[a.status])}
           </div>
@@ -175,7 +175,7 @@ export function ShareSummary({ colecta }: { colecta: ColectaDto }) {
       <span className="font-semibold">{colecta.shareUsdc} USDC each</span>
       <span className="opacity-70">
         {" "}
-        · split between {colecta.splitCount} · {colecta.participants} paid so far
+        · split between {colecta.splitCount}
       </span>
     </p>
   );
