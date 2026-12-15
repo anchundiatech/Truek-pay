@@ -33,7 +33,7 @@ function Content() {
     );
     try {
       await request("/api/me", { method: "PATCH", body: { displayName } });
-      setNotice({ ok: true, texto: "Nombre guardado." });
+      setNotice({ ok: true, texto: "Name saved" });
       reload();
     } catch (e) {
       setNotice({ ok: false, texto: getErrorMessage(e) });
@@ -42,7 +42,7 @@ function Content() {
 
   return (
     <div className="max-w-xl">
-      <h1 className="mb-6 text-3xl font-bold">Mi perfil</h1>
+      <h1 className="mb-6 text-3xl font-semibold">My profile</h1>
       {error && <Notice retry={reload}>{error}</Notice>}
       {notice && <Notice tipo={notice.ok ? "ok" : "error"}>{notice.texto}</Notice>}
       {!datos ? (
@@ -51,19 +51,19 @@ function Content() {
         <>
           <dl className="space-y-3 rounded-2xl border border-base-300 p-6 text-sm">
             <div>
-              <dt className="opacity-60">Correo</dt>
+              <dt className="opacity-70">Email</dt>
               <dd className="font-semibold break-all">{datos.email ?? "—"}</dd>
             </div>
             {datos.phone && (
               <div>
-                <dt className="opacity-60">Teléfono</dt>
+                <dt className="opacity-70">Phone</dt>
                 <dd className="font-semibold">{datos.phone}</dd>
               </div>
             )}
             <div>
-              <dt className="opacity-60">Dirección de tu wallet</dt>
+              <dt className="opacity-70">Your wallet address</dt>
               <dd className="font-mono break-all">
-                {datos.walletAddress ?? "Todavía se está creando"}
+                {datos.walletAddress ?? "Still being created"}
               </dd>
             </div>
           </dl>
@@ -73,32 +73,32 @@ function Content() {
           >
             <fieldset className="fieldset min-w-0 flex-1">
               <legend className="fieldset-legend text-sm">
-                Nombre público
+                Public name
               </legend>
               <input
                 name="displayName"
                 maxLength={40}
                 defaultValue={datos.displayName ?? ""}
-                placeholder="Cómo te verán en tus colectas"
-                className="input w-full rounded-xl"
+                placeholder="How others will see you"
+                className="input w-full"
               />
             </fieldset>
-            <button type="submit" className="btn btn-primary mb-1 rounded-xl">
-              Guardar
+            <button type="submit" className="btn btn-primary mb-1">
+              Save
             </button>
           </form>
         </>
       )}
       <button
         type="button"
-        className="btn btn-outline mt-8 rounded-xl"
+        className="btn btn-outline mt-8"
         onClick={async () => {
           await signOut();
           router.replace("/login");
         }}
       >
-        <LogOut size={17} />
-        Cerrar sesión
+        <LogOut size={18} strokeWidth={1.5} />
+        Log out
       </button>
     </div>
   );
