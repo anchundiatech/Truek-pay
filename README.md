@@ -17,10 +17,11 @@ Screenshots captured against a local validator using a test login.
 ## Features
 
 - Email registration and login with Privy, including an embedded wallet.
-- Create, edit, close, and delete fundraisers; optional image support.
-- Public page at `/c/<slug>` without requiring login, including social media previews (Open Graph, Twitter Cards, canonical URL), WhatsApp sharing, and QR codes.
-- USDC contributions signed in the browser or paid from mobile devices using a Solana Pay QR code.
-- SOL contributions converted to USDC through Jupiter (mainnet only, currently disabled).
+- Create, edit, close, and delete fundraisers; optional image and number of people to split the goal.
+- Public page at `/c/<slug>` with link and QR sharing, WhatsApp, and social media previews.
+- Contribute without an account from an installed wallet (Phantom, Solflare, Backpack), or with the email wallet after logging in.
+- Pay in USDC, or in SOL that is swapped to USDC in the same transaction (Orca on devnet, Jupiter on mainnet).
+- Solana Pay QR code in USDC (transaction request when the app is on https).
 - Dashboard, contribution history with block explorer links, wallet, and profile.
 - Import of fundraisers saved in `localStorage` by the previous version.
 
@@ -33,10 +34,11 @@ Browser ── Privy token ──> Route Handlers (src/app/api)
                                  ├─ PostgreSQL       (Prisma)
                                  ├─ src/lib/solana   build and verify transactions
                                  ├─ src/lib/coingecko
-                                 └─ src/lib/jupiter
+                                 ├─ src/lib/jupiter       (mainnet swaps)
+                                 └─ src/lib/solana/orca   (devnet swaps)
 ```
 
-The browser never determines amounts, destinations, or payment statuses. The server builds and broadcasts transactions, and only counts what it verifies on-chain. Amounts are stored as integers (millionths of USDC/USD and SOL lamports).
+The browser never determines destinations or payment statuses. The server builds every transaction and counts only the USDC that the chain shows as received by the organizer. Amounts are stored as integers (millionths of USDC/USD and SOL lamports).
 
 **Tech Stack:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, daisyUI, Prisma 7, PostgreSQL, Zod, Privy, `@solana/web3.js`, Vitest, pnpm.
 
@@ -80,45 +82,38 @@ The server validates the access token on every private request and retrieves the
 
 ## How the CoinGecko API Is Used
 
-- **What is queried:** `GET /simple/price?ids=solana&vs_currencies=usd`.
-- **Where:** Only on the server (`src/lib/coingecko`); the API key is never exposed to the browser.
-- **Caching and history:** Every fetched price is saved in `PriceSnapshot` and reused for 60 seconds. If CoinGecko fails, a cached price less than 5 minutes old is used. If no valid price is available, no quote is provided.
-- **What users see:** When selecting SOL, users see the current price and its timestamp, the USD equivalent, and the estimated USDC amount. This information is exposed through `GET /api/prices/sol`.
-- **For each contribution:** The quoted price and timestamp are stored. Previous contributions are never recalculated.
-- **Protection:** If Jupiter offers less than 95% of the reference value, the contribution is not offered.
+- **What is queried:** `GET /simple/price?ids=solana&vs_currencies=usd`, only on the server (`src/lib/coingecko`).
+- **Caching:** prices are saved in `PriceSnapshot` and reused for 60 seconds. If CoinGecko fails, a price less than 5 minutes old is used and shown with its timestamp; otherwise no quote is given.
+- **What users see:** the SOL market price with its time, the USD equivalent, and the estimated USDC.
+- **For each SOL contribution:** the reference price is stored and never recalculated.
+- **Protection (mainnet):** a Jupiter quote below 95% of the reference value is rejected.
 
-CoinGecko provides a market reference price; it does not guarantee the execution price. A fundraiser's total represents the USDC actually received, not an estimate.
+CoinGecko is a market reference, not the execution price. A fundraiser's total is the USDC actually received.
 
 ## How Solana Is Used
 
-### USDC Contributions
+### Two payment paths
 
-1. `POST /api/contributions/quote` returns the quote summary.
-2. `POST /api/contributions` creates a pending contribution and a `TransferChecked` transaction to the organizer's USDC account, including a unique **reference** key. The transaction is simulated to detect insufficient balances.
-3. The contributor signs the transaction with their wallet.
-4. `POST /api/contributions/confirm` verifies the signature, checks the reservation (which is unique in the database), and broadcasts the transaction.
-5. The server reads the transaction and verifies that it did not fail, includes the reference, was paid by that wallet, and that the organizer's **USDC balance** increased by at least the agreed amount. Only then is the contribution marked as `CONFIRMED`.
+- **Without an account** (`POST /api/collections/[key]/pay`): the server builds the transaction with a fixed reference per fundraiser; the wallet signs it. It is recorded when someone opens the fundraiser.
+- **With the email wallet** (`/api/contributions`): a pending contribution is created with its own reference, the transaction is simulated, signed, broadcast, and verified.
 
-QR payments use a Solana Pay _transfer request_ with the same reference. They are detected when the fundraiser is queried.
+In both, funds go directly to the organizer's USDC account. A signature can only be recorded once. A plain SOL transfer is not counted.
 
-There is no custody: funds move directly from the contributor to the organizer.
+### SOL to USDC
 
-### SOL Contributions (Jupiter)
+| Network | Provider | Notes |
+| --- | --- | --- |
+| devnet | Orca Whirlpool `5GPCnpWwoDayCP5FVCJT1cS7dePufC5FrjPTVvPoUYnm` | Jupiter does not serve devnet. Public test pool with very little liquidity: its price is far from the market and moves with each swap. Only small amounts work. |
+| mainnet-beta | Jupiter Swap API v2 (`/swap/v2/build`) | Instructions are reviewed before signing. |
 
-The application uses Swap API v2, `GET https://api.jup.ag/swap/v2/build` ([documentation](https://dev.jup.ag/docs/swap/build)), with `destinationTokenAccount` set to the organizer's USDC account.
-
-Before requesting a signature, the server reviews every returned instruction and rejects any program, signer, SOL transfer, or token operation that is not required for the swap.
-
-The swap and deposit happen in a single transaction, and the received USDC amount is recorded.
-
-**Jupiter only has liquidity on mainnet.** On devnet, users can see the quote, but SOL contributions cannot be completed.
+The swap and the deposit happen in one transaction: if the swap fails, nothing is charged or counted.
 
 ## Networks and Addresses
 
 |                                                                                    | devnet (default)                               | mainnet-beta                                   |
 | ---------------------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------- |
 | USDC ([Circle](https://developers.circle.com/stablecoins/usdc-contract-addresses)) | `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` | `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` |
-| SOL contributions                                                                  | No                                             | Yes, with `ALLOW_MAINNET=true`                 |
+| SOL contributions                                                                  | Yes (Orca test pool)                           | Yes (Jupiter), with `ALLOW_MAINNET=true`       |
 
 | Program          | Address                                        |
 | ---------------- | ---------------------------------------------- |
@@ -136,6 +131,7 @@ Test funds: <https://faucet.circle.com> (USDC, Solana Devnet) and <https://fauce
 | `GET /api/collections/[slug or id]` (+ `/summary`, `/contributions`) | Not required   |
 | `PATCH/DELETE /api/collections/[id]`                                 | Organizer only |
 | `GET/POST /api/contributions`, `POST .../quote`, `POST .../confirm`  | Required       |
+| `POST /api/collections/[slug]/pay` (also Solana Pay)                 | Not required   |
 | `GET/POST/PATCH /api/me`, `GET /api/dashboard`, `GET /api/wallet`    | Required       |
 | `GET /api/prices/sol`, `GET /api/og/[slug]`                          | Not required   |
 
@@ -144,12 +140,24 @@ Test funds: <https://faucet.circle.com> (USDC, Solana Devnet) and <https://fauce
 ```bash
 pnpm lint
 pnpm typecheck
+pnpm test                 # API tests need TEST_DATABASE_URL (that database is cleared)
 pnpm build
-TEST_DATABASE_URL=postgresql://…/truek_test pnpm test   # database is cleared
-PRUEBAS_EN_VIVO=1 pnpm test tests/live   # simulates a real swap without broadcasting it
+# Real devnet transactions (spends devnet SOL from the given test wallet):
+PRUEBAS_EN_VIVO=1 DEVNET_KEYPAIR=path/to/devnet.json pnpm test tests/live/devnet
 ```
 
-API tests are skipped when `TEST_DATABASE_URL` is not configured.
+`tests/live/servicios.test.ts` simulates a Jupiter swap against **mainnet** (nothing is signed or sent).
+
+## Running the Demo (devnet)
+
+1. `pnpm install`, fill `.env.local` with `SOLANA_NETWORK=devnet`, `pnpm db:deploy`, `pnpm dev`.
+2. Log in, create a fundraiser with a small goal (for example 2 USDC, split between 4) and a receiving wallet.
+3. Open its public page in another browser profile.
+4. Fund the paying wallet: SOL at <https://faucet.solana.com>, USDC at <https://faucet.circle.com> (Solana Devnet). The paying wallet must differ from the receiving one.
+5. Pay with USDC, then with SOL. For SOL keep it under about 1 USDC because the test pool is small.
+6. The total updates on the fundraiser page; each contribution links to Solana Explorer.
+
+A phone cannot reach `localhost`: to pay from a phone by opening the page, the app needs a public https address. The Solana Pay QR works from `localhost` with a wallet set to devnet.
 
 ## Deployment on Vercel
 
@@ -163,10 +171,12 @@ For mainnet, also configure: `SOLANA_NETWORK=mainnet-beta`, `ALLOW_MAINNET=true`
 
 ## Known Limitations
 
-- Real Privy login and signing with its embedded wallet have not been tested yet (credentials are still missing).
-- SOL contributions have only been tested through simulations, never with real funds. If a route fails the initial simulation, up to two alternative routes are tried. If none work, the user is notified and no payment is made.
+- The devnet swap uses a third-party test pool that can run out of liquidity or change price at any time.
+- The Jupiter path has only been simulated, never used with real funds.
+- The app's API tests are skipped without a dedicated test database.
 - Each contributor pays their own transaction fee and needs a small amount of SOL, including when contributing USDC. The first contribution also requires paying the fee to create the organizer's USDC account.
-- Pending payments are checked when someone opens a fundraiser or contribution history; there is no background process.
+- Pending payments are checked when someone opens a fundraiser or contribution history; there is no background process. Payments without an account are found among the last 100 transactions of the fundraiser's reference.
+- The Solana Pay QR does not set the network: the wallet must be on the same one as the app.
 - QR payments are attributed to the account that generated the QR code, regardless of who actually pays.
 - A payment prepared before a fundraiser is closed will still count if it arrives afterward, because the funds are already in the organizer's wallet.
 - There are no refunds or IP-based rate limits.
