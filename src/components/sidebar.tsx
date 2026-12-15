@@ -1,11 +1,15 @@
+"use client";
+
 import Link from "next/link";
 import {
   History,
   LayoutDashboard,
+  LogOut,
   UserRound,
   Users,
   Wallet,
 } from "lucide-react";
+import { useSession } from "@/lib/auth/cliente";
 import { Brand } from "./marca";
 
 export type Seccion =
@@ -29,6 +33,7 @@ const items: {
 ];
 
 export function Sidebar({ activo }: { activo: Seccion }) {
+  const { autenticado, signOut } = useSession();
   return (
     <aside className="w-full shrink-0 border-r border-base-300 bg-secondary p-4 text-secondary-content md:min-h-screen md:w-64 md:p-6">
       <Brand />
@@ -53,6 +58,16 @@ export function Sidebar({ activo }: { activo: Seccion }) {
             {label}
           </Link>
         ))}
+        {autenticado && (
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="flex shrink-0 cursor-pointer items-center gap-3 rounded-field px-3 py-2 text-sm opacity-70 hover:bg-secondary-content/10 md:w-full"
+          >
+            <LogOut size={18} strokeWidth={1.5} />
+            Log out
+          </button>
+        )}
       </nav>
     </aside>
   );
