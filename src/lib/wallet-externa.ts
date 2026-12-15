@@ -18,22 +18,36 @@ type VentanaConWallet = Window & {
   solana?: Proveedor;
 };
 
-function detectar(): Proveedor | null {
+/** Todas las wallets instaladas: quien paga elige con cuál. */
+function detectar(): Map<string, Proveedor> {
   const w = window as VentanaConWallet;
-  return w.phantom?.solana ?? w.solflare ?? w.backpack ?? w.solana ?? null;
+  const wallets = new Map<string, Proveedor>();
+  if (w.solflare) wallets.set("Solflare", w.solflare);
+  if (w.phantom?.solana) wallets.set("Phantom", w.phantom.solana);
+  if (w.backpack) wallets.set("Backpack", w.backpack);
+  if (!wallets.size && w.solana) wallets.set("wallet", w.solana);
+  return wallets;
 }
 
-const suscribir = () => () => {};
+// Algunas extensiones se anuncian un poco después de cargar la página.
+const suscribir = (avisar: () => void) => {
+  const reloj = setTimeout(avisar, 1000);
+  return () => clearTimeout(reloj);
+};
 
-export const useExternalWallet = () =>
-  useSyncExternalStore(
-    suscribir,
-    () => detectar() !== null,
-    () => false,
-  );
+/** Nombres separados por comas; vacío si no hay ninguna. */
+const nombres = () => [...detectar().keys()].join(",");
 
-export async function connectExternalWallet() {
-  const proveedor = detectar();
+export function useExternalWallets(): string[] {
+  const lista = useSyncExternalStore(suscribir, nombres, () => "");
+  return lista ? lista.split(",") : [];
+}
+
+export const useExternalWallet = () => useExternalWallets().length > 0;
+
+export async function connectExternalWallet(nombre?: string) {
+  const wallets = detectar();
+  const proveedor = nombre ? wallets.get(nombre) : wallets.values().next().value;
   if (!proveedor) throw new Error("We could not find a wallet in this browser.");
   await proveedor.connect();
   const direccion = proveedor.publicKey?.toString();
