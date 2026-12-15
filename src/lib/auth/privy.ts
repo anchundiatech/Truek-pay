@@ -6,7 +6,7 @@ function getCredentials() {
   const appId = process.env.NEXT_PUBLIC_PRIVY_APP_ID;
   const appSecret = process.env.PRIVY_APP_SECRET;
   if (!appId || !appSecret) {
-    throw new ErrorApi(503, "El inicio de sesión no está configurado.");
+    throw new ErrorApi(503, "Sign-in is not configured.");
   }
   return { appId, appSecret };
 }
@@ -33,7 +33,7 @@ export async function verifyToken(token: string): Promise<string> {
       : await getPrivyClient().utils().auth().verifyAccessToken(token);
     return datos.user_id;
   } catch {
-    throw new ErrorApi(401, "Tu sesión no es válida. Vuelve a iniciar sesión.");
+    throw new ErrorApi(401, "Your session is not valid. Sign in again.");
   }
 }
 
