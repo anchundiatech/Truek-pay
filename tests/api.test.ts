@@ -8,7 +8,7 @@ import {
   VersionedTransaction,
 } from "@solana/web3.js";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildTestPool, buildTestSwap, buildTestTx } from "./fixtures";
+import { buildTestSwap, buildTestTx } from "./fixtures";
 
 const estado = vi.hoisted(() => ({
   altura: 10,
@@ -16,6 +16,17 @@ const estado = vi.hoisted(() => ({
 }));
 
 vi.mock("next/server", () => ({ connection: async () => {} }));
+// El SDK de Orca habla con su propio RPC: aquí se sustituye por un precio fijo
+// de 100 USDC por SOL.
+vi.mock("@/lib/solana/orca", () => ({
+  getOrcaRate: async () => 100,
+  getOrcaLamportsFor: async (_rpc: string, _mint: string, usdc: bigint) => usdc * BigInt(10),
+  buildOrcaSwap: async ({ lamports }: { lamports: bigint }) => ({
+    instrucciones: [],
+    estimado: lamports / BigInt(10),
+    minimo: (lamports * BigInt(97)) / BigInt(1000),
+  }),
+}));
 // getBlockHeight se define en el constructor: no se puede espiar en el prototipo.
 vi.mock("@solana/web3.js", async (original) => {
   const web3 = await original<typeof import("@solana/web3.js")>();
@@ -162,18 +173,6 @@ describe.skipIf(!conBd)("API", async () => {
           (signature) => ({ signature }),
         ) as never,
     );
-    // Pool de prueba de devnet: 100 USDC por SOL y 1000 USDC de liquidez.
-    vi.spyOn(rpc, "getAccountInfo").mockImplementation(
-      async () =>
-        ({
-          owner: new PublicKey("whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"),
-          data: buildTestPool(new PublicKey(USDC)),
-        }) as never,
-    );
-    vi.spyOn(rpc, "getTokenAccountBalance").mockResolvedValue({
-      context: { slot: 1 },
-      value: { amount: "1000000000" },
-    } as never);
     vi.spyOn(rpc, "getSignatureStatuses").mockResolvedValue({
       context: { slot: 1 },
       value: [null],
@@ -639,7 +638,7 @@ describe.skipIf(!conBd)("API", async () => {
     expect(cotizacion.datos).toMatchObject({
       estimatedUsd: 75_000_000,
       // En devnet manda el precio del pool (100), no el de mercado (150).
-      estimatedUsdc: expect.closeTo(49_975_000, -2),
+      estimatedUsdc: 50_000_000,
       available: true,
     });
   });
