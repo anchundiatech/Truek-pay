@@ -82,12 +82,12 @@ export async function prepareSwap({
       signal: AbortSignal.timeout(10_000),
     });
   } catch {
-    throw new ErrorApi(503, "No pudimos conectar con el servicio de cambio.");
+    throw new ErrorApi(503, "We could not reach the swap service.");
   }
   if (!respuesta.ok) {
     throw new ErrorApi(
       respuesta.status === 429 ? 429 : 502,
-      "No hay una cotización disponible ahora. Inténtalo en un momento.",
+      "No quote is available right now. Try again in a moment.",
     );
   }
   const datos = esquema.safeParse(await respuesta.json());
@@ -97,7 +97,7 @@ export async function prepareSwap({
     datos.data.outputMint !== usdcMint ||
     datos.data.inAmount !== lamports.toString()
   ) {
-    throw new ErrorApi(502, "El servicio de cambio respondió algo inesperado.");
+    throw new ErrorApi(502, "The swap service returned an unexpected response.");
   }
   return datos.data;
 }
