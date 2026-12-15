@@ -6,7 +6,7 @@ const global = globalThis as unknown as { prisma?: PrismaClient };
 
 function createClient() {
   const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) throw new Error("Falta DATABASE_URL.");
+  if (!connectionString) throw new Error("DATABASE_URL is missing.");
   return new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 }
 
