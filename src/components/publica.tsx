@@ -7,18 +7,18 @@ import { HandHeart } from "lucide-react";
 import { useQuery } from "@/lib/api";
 import { useSession } from "@/lib/auth/cliente";
 import { EmptyState } from "./aviso";
-import { ContributeForm } from "./aportar";
-import { formatDate, StatusBadge, ContributionList, ProgressBar } from "./colecta";
+import { WalletPayment } from "./pago-wallet";
+import { countParticipants, formatDate, StatusBadge, ContributionList, ProgressBar, ShareSummary } from "./colecta";
 import { Share } from "./compartir";
 import type { Resumen } from "./gestion";
 import { Brand } from "./marca";
 
 const PASOS = [
-  "Abre la colecta.",
-  "Elige cuánto quieres aportar.",
-  "Selecciona SOL o USDC.",
-  "Confirma tu aporte.",
-  "Consulta el resultado.",
+  "Open the collection",
+  "Connect your wallet",
+  "Check the amount (paid in SOL)",
+  "Confirm your contribution",
+  "Check the result",
 ];
 
 /** Página pública: se puede ver sin iniciar sesión. */
@@ -39,12 +39,12 @@ export function PublicCollection({ inicial, url }: { inicial: Resumen; url: stri
     <main className="min-h-screen flex-1 bg-base-100 text-base-content">
       <header className="bg-secondary text-secondary-content">
         <div className="mx-auto flex max-w-3xl items-center justify-between p-4">
-          <Brand />
+          <Brand href="/" />
           <Link
             href={autenticado ? "/dashboard" : "/login"}
-            className="btn btn-sm btn-ghost text-secondary-content hover:text-secondary"
+            className="btn btn-sm btn-ghost text-secondary-content hover:text-base-content"
           >
-            {autenticado ? "Mi panel" : "Iniciar sesión"}
+            {autenticado ? "My dashboard" : "Log in"}
           </Link>
         </div>
       </header>
@@ -59,65 +59,71 @@ export function PublicCollection({ inicial, url }: { inicial: Resumen; url: stri
           />
         )}
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className="text-3xl font-black break-words md:text-4xl">
+          <h1 className="text-3xl font-semibold break-words md:text-4xl">
             {c.title}
           </h1>
           <StatusBadge estado={c.status} />
         </div>
-        <p className="mt-1 text-sm opacity-60">Organiza {c.organizerName}</p>
+        <p className="mt-1 text-sm opacity-70">Organized by {c.organizerName}</p>
         <p className="mt-4 break-words whitespace-pre-line">{c.description}</p>
 
         <div className="mt-6 rounded-2xl border border-base-300 p-6">
           <ProgressBar colecta={c} />
-          <p className="mt-4 text-sm opacity-60">
-            {c.participants} participantes · hasta {formatDate(c.deadline)}
+          <ShareSummary colecta={c} />
+          <p className="mt-4 text-sm opacity-70">
+            {countParticipants(c.participants)} · until {formatDate(c.deadline)}
           </p>
           {c.acceptsContributions && (
-            <a href="#aportar" className="btn btn-primary mt-4 w-full rounded-xl">
-              <HandHeart size={19} />
-              Quiero aportar
+            <a href="#aportar" className="btn btn-primary mt-4 w-full">
+              <HandHeart size={18} strokeWidth={1.5} />
+              Contribute
             </a>
           )}
         </div>
 
         <div className="mt-5">
-          <Share url={url} titulo={c.title} />
+          <Share url={url} titulo={c.title} colectaId={c.id} payUrl={c.payUrl} share={c.shareUsdc} />
         </div>
 
-        <section id="aportar" className="mt-10 scroll-mt-4">
-          <h2 className="mb-4 text-xl font-bold">Tu aporte</h2>
+        <section id="aportar" className="mt-12 scroll-mt-4">
+          <h2 className="mb-4 text-xl font-semibold">Your contribution</h2>
           {c.acceptsContributions ? (
             c.isOwner ? (
               <EmptyState>
-                Esta colecta es tuya.{" "}
+                This collection is yours.{" "}
                 <Link className="link" href={`/colectas/${c.id}`}>
-                  Administrarla
+                  Manage it
                 </Link>
               </EmptyState>
             ) : (
-              <ContributeForm colectaId={c.id} slug={c.slug} onConfirm={reload} />
+              <WalletPayment
+                colectaId={c.id}
+                url={url}
+                share={c.shareUsdc}
+                onConfirm={reload}
+              />
             )
           ) : (
-            <EmptyState>Esta colecta ya no recibe aportes.</EmptyState>
+            <EmptyState>This collection no longer accepts contributions</EmptyState>
           )}
         </section>
 
-        <section className="mt-10">
-          <h2 className="mb-4 text-xl font-bold">Cómo participar</h2>
-          <ol className="grid gap-3 sm:grid-cols-5">
+        <section className="mt-12">
+          <h2 className="mb-4 text-xl font-semibold">How to take part</h2>
+          <ol className="grid gap-4 sm:grid-cols-5">
             {PASOS.map((paso, i) => (
-              <li key={paso} className="rounded-2xl border border-base-300 p-4">
-                <span className="text-lg font-black text-primary">{i + 1}</span>
+              <li key={paso} className="border-t border-base-300 pt-3">
+                <span className="font-mono text-sm opacity-70">{i + 1}</span>
                 <p className="mt-1 text-sm">{paso}</p>
               </li>
             ))}
           </ol>
         </section>
 
-        <section className="mt-10">
-          <h2 className="mb-2 text-xl font-bold">Aportes verificados</h2>
+        <section className="mt-12">
+          <h2 className="mb-2 text-xl font-semibold">Verified contributions</h2>
           {contributions.length === 0 ? (
-            <EmptyState>Sé la primera persona en aportar.</EmptyState>
+            <EmptyState jar>Be the first to contribute</EmptyState>
           ) : (
             <div suppressHydrationWarning>
               <ContributionList aportes={contributions} />
