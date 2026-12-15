@@ -35,14 +35,13 @@ export function AuthScreen({ modo }: { modo: "login" | "register" }) {
     <main className="flex min-h-screen flex-1 flex-col items-center justify-center bg-base-100 p-6 text-base-content">
       <div className="w-full max-w-sm rounded-2xl border border-base-300 p-8 text-center">
         <div className="flex justify-center">
-          <Brand />
+          <Brand href="/" />
         </div>
-        <h1 className="mt-6 text-2xl font-bold">
-          {esRegistro ? "Crea tu cuenta" : "Inicia sesión"}
+        <h1 className="mt-6 text-2xl font-semibold">
+          {esRegistro ? "Create your account" : "Log in"}
         </h1>
         <p className="mt-2 mb-6 text-sm opacity-70">
-          Solo necesitas tu correo. Te enviamos un código y creamos tu wallet
-          automáticamente.
+          You only need your email. We send you a code and create your wallet automatically.
         </p>
         {error && (
           <Notice
@@ -56,8 +55,7 @@ export function AuthScreen({ modo }: { modo: "login" | "register" }) {
         )}
         {!configurado ? (
           <Notice tipo="aviso">
-            El inicio de sesión no está configurado. Falta
-            NEXT_PUBLIC_PRIVY_APP_ID.
+            Sign-in is not configured. NEXT_PUBLIC_PRIVY_APP_ID is missing.
           </Notice>
         ) : !listo || (autenticado && !error) ? (
           <Loading />
@@ -65,18 +63,18 @@ export function AuthScreen({ modo }: { modo: "login" | "register" }) {
           !autenticado && (
             <button
               type="button"
-              className="btn btn-primary w-full rounded-xl"
+              className="btn btn-primary w-full"
               onClick={signIn}
             >
-              <Mail size={18} />
-              {esRegistro ? "Registrarme con correo" : "Entrar con correo"}
+              <Mail size={18} strokeWidth={1.5} />
+              {esRegistro ? "Sign up with email" : "Continue with email"}
             </button>
           )
         )}
         <p className="mt-6 text-sm">
-          {esRegistro ? "¿Ya tienes cuenta? " : "¿Primera vez? "}
+          {esRegistro ? "Already have an account? " : "First time here? "}
           <Link className="link" href={esRegistro ? "/login" : "/register"}>
-            {esRegistro ? "Inicia sesión" : "Regístrate"}
+            {esRegistro ? "Log in" : "Sign up"}
           </Link>
         </p>
       </div>
