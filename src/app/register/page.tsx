@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { AuthScreen } from "@/components/acceso";
 
-export const metadata: Metadata = { title: "Crear cuenta" };
+export const metadata: Metadata = { title: "Create account" };
 
 export default function RegisterPage() {
   return <AuthScreen modo="register" />;
