@@ -46,11 +46,9 @@ function Content() {
 
   return (
     <div className="max-w-2xl">
-      <h1 className="mb-4 text-3xl font-bold">Enlace antiguo</h1>
+      <h1 className="mb-4 text-3xl font-semibold">Old link</h1>
       <Notice tipo="aviso">
-        Este enlace es de la versión anterior y ya no recibe pagos. Si la
-        colecta es tuya, impórtala y comparte su nuevo enlace. Si no, pídeselo a
-        quien la organiza.
+        This link is from the previous version and no longer takes payments. If the collection is yours, import it and share its new link. If not, ask the organizer for it.
       </Notice>
       {local && (
         <ul>
