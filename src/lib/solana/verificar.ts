@@ -21,18 +21,18 @@ export function verifyContribution(
   },
 ): Verificacion {
   if (!tx.meta || tx.meta.err) {
-    return { ok: false, motivo: "La transacción falló." };
+    return { ok: false, motivo: "The transaction failed." };
   }
   const cuentas = tx.transaction.message.accountKeys;
   const pagador = cuentas[0].pubkey.toBase58();
   if (!cuentas.some((c) => c.pubkey.toBase58() === esperado.referencia)) {
-    return { ok: false, motivo: "La transacción no pertenece a este aporte." };
+    return { ok: false, motivo: "The transaction does not belong to this contribution." };
   }
   if (pagador === esperado.organizador) {
-    return { ok: false, motivo: "El organizador no puede aportarse a sí mismo." };
+    return { ok: false, motivo: "The organizer cannot contribute to their own collection." };
   }
   if (esperado.pagador && pagador !== esperado.pagador) {
-    return { ok: false, motivo: "La transacción la pagó otra wallet." };
+    return { ok: false, motivo: "Another wallet paid for the transaction." };
   }
   const getBalance = (lista: NonNullable<typeof tx.meta>["preTokenBalances"]) =>
     (lista ?? [])
@@ -44,10 +44,31 @@ export function verifyContribution(
   const recibido =
     getBalance(tx.meta.postTokenBalances) - getBalance(tx.meta.preTokenBalances);
   if (recibido <= BigInt(0)) {
-    return { ok: false, motivo: "La wallet de la colecta no recibió USDC." };
+    return { ok: false, motivo: "The collection wallet did not receive USDC." };
   }
   if (recibido < esperado.minimo) {
-    return { ok: false, motivo: "El importe recibido es menor al acordado." };
+    return { ok: false, motivo: "The amount received is lower than agreed." };
+  }
+  return { ok: true, recibido, pagador };
+}
+
+/** Comprueba que el organizador recibió SOL en una transacción ya ejecutada. */
+export function verifySolPayment(
+  tx: ParsedTransactionWithMeta,
+  esperado: { organizador: string; referencia: string },
+): Verificacion {
+  if (!tx.meta || tx.meta.err) {
+    return { ok: false, motivo: "The transaction failed." };
+  }
+  const cuentas = tx.transaction.message.accountKeys.map((c) => c.pubkey.toBase58());
+  const [pagador] = cuentas;
+  const i = cuentas.indexOf(esperado.organizador);
+  if (!cuentas.includes(esperado.referencia) || i <= 0) {
+    return { ok: false, motivo: "The transaction does not belong to this contribution." };
+  }
+  const recibido = BigInt(tx.meta.postBalances[i] - tx.meta.preBalances[i]);
+  if (recibido <= BigInt(0)) {
+    return { ok: false, motivo: "The collection wallet did not receive SOL." };
   }
   return { ok: true, recibido, pagador };
 }
