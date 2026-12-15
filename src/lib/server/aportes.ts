@@ -5,6 +5,7 @@ import {
   Keypair,
   PublicKey,
   SendTransactionError,
+  SystemProgram,
   VersionedTransaction,
 } from "@solana/web3.js";
 import { getBase58Decoder } from "@solana/kit";
@@ -21,20 +22,22 @@ import {
   SOL_MINT,
   type SwapJupiter,
 } from "@/lib/jupiter";
-import { toUnits, fromUnits } from "@/lib/montos";
+import { toUnits, fromUnits, toLamports } from "@/lib/montos";
 import {
   compileTransaction,
   getAssociatedAccount,
   buildSwapInstructions,
   buildUsdcInstructions,
 } from "@/lib/solana/transacciones";
+import { getCollectionReference } from "@/lib/solana/pay";
 import { retryUntilSimulates } from "@/lib/solana/reintentos";
-import { verifyContribution } from "@/lib/solana/verificar";
+import { verifyContribution, verifySolPayment } from "@/lib/solana/verificar";
 import type { AporteDto, AportePreparado, Cotizacion } from "@/lib/tipos";
 import {
   pedidoAporte,
   pedidoConfirmacion,
   pedidoCotizacion,
+  pedidoPago,
 } from "@/lib/validacion";
 import {
   acceptsContributions,
@@ -49,7 +52,7 @@ import { ErrorApi } from "./errores";
 import { syncUser } from "./usuarios";
 
 const SIN_SWAP =
-  "El pago con SOL se convierte a USDC en la red principal. En la red de pruebas puedes aportar con USDC.";
+  "SOL payments are converted to USDC on mainnet. On the test network you can contribute with USDC.";
 
 export const getConnection = () => new Connection(getConfig().rpcUrl, "confirmed");
 
@@ -59,7 +62,7 @@ async function withWallet(usuario: User): Promise<User & { walletAddress: string
     ? usuario
     : await syncUser(usuario.privyUserId);
   if (!actual.walletAddress) {
-    throw new ErrorApi(409, "Tu cuenta todavía no tiene wallet. Espera unos segundos.");
+    throw new ErrorApi(409, "Your account does not have a wallet yet. Wait a few seconds.");
   }
   return actual as User & { walletAddress: string };
 }
@@ -67,7 +70,7 @@ async function withWallet(usuario: User): Promise<User & { walletAddress: string
 async function findOpenCollection(id: string) {
   const colecta = await findCollection(id);
   if (!acceptsContributions(colecta)) {
-    throw new ErrorApi(409, "Esta colecta ya no recibe aportes.");
+    throw new ErrorApi(409, "This collection no longer accepts contributions.");
   }
   return colecta;
 }
@@ -79,6 +82,7 @@ async function calculateQuote(
   token: "SOL" | "USDC",
   texto: string,
   excluir: string[] = [],
+  pagador?: string,
 ): Promise<{ quote: Cotizacion; swap: SwapJupiter | null }> {
   const { red, usdcMint, swapDisponible } = getConfig();
   const unidades = toUnits(texto, token === "SOL" ? 9 : 6);
@@ -86,11 +90,11 @@ async function calculateQuote(
   if (unidades === null || unidades < minimo) {
     throw new ErrorApi(
       400,
-      `El monto mínimo es ${token === "SOL" ? "0.001 SOL" : "0.01 USDC"}.`,
+      `The minimum amount is ${token === "SOL" ? "0.001 SOL" : "0.01 USDC"}.`,
     );
   }
   if (unidades > BigInt("1000000000000000")) {
-    throw new ErrorApi(400, "El monto es demasiado grande.");
+    throw new ErrorApi(400, "The amount is too large.");
   }
   const base = {
     token,
@@ -133,7 +137,7 @@ async function calculateQuote(
     };
   }
 
-  const { walletAddress } = await withWallet(usuario);
+  const walletAddress = pagador ?? (await withWallet(usuario)).walletAddress;
   const mint = new PublicKey(usdcMint);
   const swap = await prepareSwap({
     lamports: unidades,
@@ -149,7 +153,7 @@ async function calculateQuote(
   if (Number(swap.otherAmountThreshold) < estimado * 0.95) {
     throw new ErrorApi(
       409,
-      "La cotización se aleja demasiado del precio de referencia. Inténtalo más tarde.",
+      "The quote is too far from the reference price. Try again later.",
     );
   }
   return {
@@ -186,12 +190,12 @@ export async function prepareContribution(
     },
   });
   if (recientes >= 30) {
-    throw new ErrorApi(429, "Tienes demasiados aportes pendientes. Espera un momento.");
+    throw new ErrorApi(429, "You have too many pending contributions. Wait a moment.");
   }
 
   const porQr = datos.method === "qr";
   if (porQr && datos.token !== "USDC") {
-    throw new ErrorApi(400, "El pago por QR solo admite USDC.");
+    throw new ErrorApi(400, "QR payments only accept USDC.");
   }
   const referencia = Keypair.generate().publicKey;
   let quote: Cotizacion;
@@ -207,6 +211,7 @@ export async function prepareContribution(
       datos.token,
       datos.amount,
       excluir,
+      datos.payerWallet,
     );
     if (!r.quote.available) throw new ErrorApi(409, r.quote.reason!);
     return r;
@@ -223,11 +228,11 @@ export async function prepareContribution(
     ];
     payUrl = `solana:${colecta.organizerWallet}?${parametros.join("&")}`;
   } else {
-    pagador = (await withWallet(usuario)).walletAddress;
+    pagador = datos.payerWallet ?? (await withWallet(usuario)).walletAddress;
     if (pagador === colecta.organizerWallet) {
       throw new ErrorApi(
         409,
-        "Tu wallet es la que recibe esta colecta: no puedes aportarte a ti mismo.",
+        "Your wallet receives this collection, so you cannot contribute to it yourself.",
       );
     }
     const de = new PublicKey(pagador);
@@ -285,8 +290,8 @@ export async function prepareContribution(
       throw new ErrorApi(
         409,
         intento.rutaFallida
-          ? "El cambio de SOL a USDC falló en la prueba previa. No se cobró nada; vuelve a intentarlo."
-          : `No tienes saldo suficiente: necesitas ${datos.token} y un poco de SOL para la comisión.`,
+          ? "The SOL to USDC swap failed in simulation. Nothing was charged. Try again."
+          : `Insufficient balance: you need ${datos.token} and a little SOL for the fee.`,
       );
     }
     ({ quote, swap } = intento);
@@ -327,6 +332,55 @@ export async function prepareContribution(
     transaction: transaccion,
     payUrl,
     quote,
+  };
+}
+
+/**
+ * Pago sin cuenta: envía SOL por el valor en USDC indicado. Lo firma y envía la
+ * wallet (o el navegador).
+ */
+export async function buildWalletPayment(clave: string, entrada: unknown) {
+  const { account, amount } = pedidoPago.parse(entrada);
+  const colecta = await findOpenCollection(clave);
+  if (account === colecta.organizerWallet) {
+    throw new ErrorApi(409, "The organizer cannot contribute to their own collection.");
+  }
+  const valor = toUnits(amount);
+  if (valor === null || valor < BigInt(10_000) || valor > BigInt("1000000000000")) {
+    throw new ErrorApi(400, "The amount must be at least 0.01 USDC.");
+  }
+  const { precio } = await getSolPrice();
+  const lamports = toLamports(valor, precio);
+  const de = new PublicKey(account);
+  const rpc = getConnection();
+  const envio = SystemProgram.transfer({
+    fromPubkey: de,
+    toPubkey: new PublicKey(colecta.organizerWallet),
+    lamports,
+  });
+  // Referencia fija de la colecta: así se registra al consultarla.
+  envio.keys.push({
+    pubkey: new PublicKey(getCollectionReference(colecta.id)),
+    isSigner: false,
+    isWritable: false,
+  });
+  const { transaccion, lastValidBlockHeight } = await compileTransaction(rpc, de, [envio]);
+  const tx = VersionedTransaction.deserialize(Buffer.from(transaccion, "base64"));
+  const { value } = await rpc.simulateTransaction(tx, {
+    sigVerify: false,
+    commitment: "confirmed",
+  });
+  if (value.err) {
+    throw new ErrorApi(409, `Insufficient balance: you need ${fromUnits(lamports, 9)} SOL plus the fee.`);
+  }
+  return {
+    transaction: transaccion,
+    blockhash: tx.message.recentBlockhash,
+    lastValidBlockHeight,
+    network: getConfig().red,
+    lamports: Number(lamports),
+    /** Lo muestra la wallet que escanea el QR. */
+    message: colecta.title,
   };
 }
 
@@ -452,13 +506,84 @@ export async function checkContribution(a: AporteConColecta): Promise<void> {
             })
           ).value[0]
         : null;
-      if (!estado) await markFailed(a, "La transacción caducó sin ejecutarse.");
+      if (!estado) await markFailed(a, "The transaction expired without running.");
     }
   }
 }
 
+/**
+ * Registra los pagos hechos sin sesión. Quien paga no tiene cuenta, así
+ * que el registro queda a nombre de la colecta (su creador) y se reconoce por
+ * la referencia.
+ */
+async function checkAnonymousPayments(collectionId: string) {
+  const { red, usdcMint, esMainnet } = getConfig();
+  const colecta = await db().collection.findUnique({ where: { id: collectionId } });
+  if (!colecta) return;
+  const referencia = getCollectionReference(colecta.id);
+  const rpc = getConnection();
+  const nivel = esMainnet ? "finalized" : "confirmed";
+  const firmas = (
+    await rpc.getSignaturesForAddress(new PublicKey(referencia), { limit: 20 }, nivel)
+  ).map((f) => f.signature);
+  if (!firmas.length) return;
+
+  const usadas = new Set(
+    (
+      await db().contribution.findMany({
+        where: { transactionSignature: { in: firmas } },
+        select: { transactionSignature: true },
+      })
+    ).map((a) => a.transactionSignature),
+  );
+  let cambio = false;
+  for (const firma of firmas.filter((f) => !usadas.has(f))) {
+    const tx = await rpc.getParsedTransaction(firma, {
+      commitment: nivel,
+      maxSupportedTransactionVersion: 0,
+    });
+    if (!tx) continue;
+    const esperado = { organizador: colecta.organizerWallet, referencia };
+    let resultado = verifyContribution(tx, { ...esperado, usdcMint, minimo: BigInt(1) });
+    let token: "USDC" | "SOL" = "USDC";
+    if (!resultado.ok) {
+      resultado = verifySolPayment(tx, esperado);
+      token = "SOL";
+    }
+    if (!resultado.ok) continue;
+    // El SOL se muestra en USDC, al precio de cuando se registra.
+    const precio = token === "SOL" ? (await getSolPrice()).precio : null;
+    const valor = precio
+      ? BigInt(Math.round((Number(resultado.recibido) / 1000) * precio))
+      : resultado.recibido;
+    if (valor <= BigInt(0)) continue;
+    const { count } = await db().contribution.createMany({
+      data: {
+        collectionId,
+        userId: colecta.creatorId,
+        network: red,
+        inputToken: token,
+        inputAmount: resultado.recibido,
+        referencePriceUsd: precio,
+        estimatedUsd: valor,
+        minOutputUsdc: BigInt(1),
+        outputUsdc: valor,
+        reference: referencia,
+        payerWallet: resultado.pagador,
+        transactionSignature: firma,
+        status: "CONFIRMED",
+        confirmedAt: new Date(),
+      },
+      skipDuplicates: true,
+    });
+    cambio ||= count > 0;
+  }
+  if (cambio) await recalculate(collectionId);
+}
+
 /** Revisa los pendientes recientes de una colecta (pagos por QR incluidos). */
 export async function reconcile(collectionId: string) {
+  await checkAnonymousPayments(collectionId).catch((e) => console.error("checkAnonymousPayments", e.message));
   const pendientes = await db().contribution.findMany({
     where: {
       collectionId,
@@ -489,7 +614,7 @@ function checkSignature(a: Contribution, base64: string) {
   try {
     tx = VersionedTransaction.deserialize(Buffer.from(base64, "base64"));
   } catch {
-    throw new ErrorApi(400, "La transacción firmada no es válida.");
+    throw new ErrorApi(400, "The signed transaction is not valid.");
   }
   const claves = tx.message.staticAccountKeys.map((k) => k.toBase58());
   const firmante = tx.message.staticAccountKeys[0];
@@ -510,7 +635,7 @@ function checkSignature(a: Contribution, base64: string) {
       tx.signatures[0],
     );
   if (!valida) {
-    throw new ErrorApi(400, "La firma no corresponde a este aporte.");
+    throw new ErrorApi(400, "The signature does not match this contribution.");
   }
   return { tx, firma: getBase58Decoder().decode(tx.signatures[0]) };
 }
@@ -526,7 +651,7 @@ export async function confirmContribution(
     include: { collection: true },
   });
   if (!inicial || inicial.userId !== usuario.id) {
-    throw new ErrorApi(404, "No encontramos ese aporte.");
+    throw new ErrorApi(404, "We could not find that contribution.");
   }
 
   if (signedTransaction && inicial.status === "PENDING") {
@@ -535,7 +660,7 @@ export async function confirmContribution(
       inicial.transactionSignature &&
       inicial.transactionSignature !== firma
     ) {
-      throw new ErrorApi(409, "Este aporte ya tiene otra transacción enviada.");
+      throw new ErrorApi(409, "This contribution already has another transaction submitted.");
     }
     try {
       // La firma se reserva antes de transmitir: es única en la base de datos.
@@ -544,7 +669,7 @@ export async function confirmContribution(
         data: { transactionSignature: firma },
       });
     } catch {
-      throw new ErrorApi(409, "Esa transacción ya está registrada.");
+      throw new ErrorApi(409, "That transaction is already registered.");
     }
     inicial.transactionSignature = firma;
     try {
@@ -558,7 +683,7 @@ export async function confirmContribution(
         error instanceof SendTransactionError &&
         !/already been processed/i.test(texto)
       ) {
-        await markFailed(inicial, "La red rechazó la transacción.");
+        await markFailed(inicial, "The network rejected the transaction.");
       }
     }
   }
@@ -586,8 +711,16 @@ export async function getHistory(usuario: User) {
   for (const a of pendientes) {
     await checkContribution(a).catch((e) => console.error("checkContribution", e.message));
   }
+  // Los pagos sin sesión no son aportes propios del organizador.
+  const propias = await db().collection.findMany({
+    where: { creatorId: usuario.id },
+    select: { id: true },
+  });
   const aportes = await db().contribution.findMany({
-    where: { userId: usuario.id },
+    where: {
+      userId: usuario.id,
+      reference: { notIn: propias.map((c) => getCollectionReference(c.id)) },
+    },
     orderBy: { createdAt: "desc" },
     take: 100,
     include: incluirAporte,
