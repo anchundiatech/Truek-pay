@@ -22,12 +22,12 @@ export async function generateMetadata({
 }: PageProps<"/c/[slug]">): Promise<Metadata> {
   const { slug } = await params;
   const colecta = await findBySlug(slug);
-  if (!colecta) return { title: "Colecta no encontrada" };
+  if (!colecta) return { title: "Collection not found" };
 
   const titulo = colecta.title;
   const descripcion =
     colecta.description ||
-    `Meta: ${formatUsd(Number(colecta.goalUsd))}. Aporta en TRUEK PAY.`;
+    `Goal: ${formatUsd(Number(colecta.goalUsd))}. Contribute on TRUEK PAY.`;
   const url = `${getAppUrl()}/c/${slug}`;
   const imagen = colecta.imageUrl ?? `${getAppUrl()}/api/og/${slug}`;
   return {
@@ -39,7 +39,7 @@ export async function generateMetadata({
       description: descripcion,
       url,
       siteName: "TRUEK PAY",
-      locale: "es_LA",
+      locale: "en_US",
       type: "website",
       images: [
         {
