@@ -11,12 +11,15 @@ export function Share({
   colectaId,
   payUrl,
   share,
+  soloQr = false,
 }: {
   url: string;
   titulo: string;
   colectaId: string;
   payUrl: string | null;
   share: string | null;
+  /** Solo el botón del QR, sin copiar enlace, WhatsApp ni compartir. */
+  soloQr?: boolean;
 }) {
   const [showQr, setShowQr] = useState(false);
   const caja = useRef<HTMLDivElement>(null);
@@ -69,6 +72,8 @@ export function Share({
   return (
     <div>
       <div className="flex flex-wrap gap-2">
+        {!soloQr && (
+          <>
         <button type="button" className="btn" onClick={copy}>
           <Copy size={18} strokeWidth={1.5} />
           Copy link
@@ -82,6 +87,8 @@ export function Share({
           <MessageCircle size={18} strokeWidth={1.5} />
           WhatsApp
         </a>
+          </>
+        )}
         <button
           type="button"
           className="btn"
@@ -91,6 +98,7 @@ export function Share({
           <QrCode size={18} strokeWidth={1.5} />
           QR code
         </button>
+        {!soloQr && (
         <button
           type="button"
           className="btn btn-ghost"
@@ -105,6 +113,7 @@ export function Share({
           <Share2 size={18} strokeWidth={1.5} />
           Share
         </button>
+        )}
       </div>
       <p role="status" className="mt-2 text-xs break-all opacity-70">
         {notice}
