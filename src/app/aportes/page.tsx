@@ -22,20 +22,20 @@ function Content() {
   return (
     <div className="max-w-3xl">
       <header className="mb-6 flex items-center justify-between">
-        <h1 className="text-3xl font-bold">Mis aportes</h1>
+        <h1 className="text-3xl font-semibold">My contributions</h1>
         <button
           type="button"
           className="btn btn-ghost btn-sm"
           onClick={reload}
           disabled={cargando}
         >
-          <RefreshCw size={15} className={cargando ? "animate-spin" : ""} />
-          Actualizar
+          <RefreshCw size={18} strokeWidth={1.5} className={cargando ? "animate-spin" : ""} />
+          Refresh
         </button>
       </header>
       {error && <Notice retry={reload}>{error}</Notice>}
       {!datos && cargando && <Loading />}
-      {datos?.length === 0 && <EmptyState>Todavía no has hecho aportes.</EmptyState>}
+      {datos?.length === 0 && <EmptyState jar>You have not contributed yet</EmptyState>}
       {datos && <ContributionList aportes={datos} privado />}
     </div>
   );
