@@ -1,13 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import {
-  ArrowUpRight,
-  CircleDollarSign,
-  Plus,
-  Users,
-  Wallet,
-} from "lucide-react";
+import { ArrowUpRight, Plus } from "lucide-react";
 import { Notice, Loading, EmptyState } from "@/components/aviso";
 import { ContributionList, CollectionCard } from "@/components/colecta";
 import { PageLayout } from "@/components/pagina";
@@ -39,13 +33,10 @@ function Content() {
   return (
     <>
       <header className="mb-10 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-sm opacity-60">Bienvenido a TRUEK PAY</p>
-          <h1 className="mt-1 text-3xl font-bold">Tu comunidad crece.</h1>
-        </div>
-        <Link href="/colectas/nueva" className="btn btn-primary rounded-xl">
-          <Plus size={19} />
-          Crear colecta
+        <h1 className="text-3xl font-semibold">Dashboard</h1>
+        <Link href="/colectas/nueva" className="btn btn-primary">
+          <Plus size={18} strokeWidth={1.5} />
+          Create collection
         </Link>
       </header>
 
@@ -54,46 +45,39 @@ function Content() {
 
       {datos && (
         <>
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            <article className="rounded-2xl bg-secondary p-6 text-secondary-content">
-              <CircleDollarSign className="mb-5 text-primary" size={28} />
-              <p className="text-sm opacity-70">Total recaudado</p>
-              <p className="mt-2 text-3xl font-bold">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr]">
+            <article className="rounded-2xl bg-secondary p-6 text-secondary-content sm:col-span-2 lg:col-span-1">
+              
+              <p className="text-sm opacity-70">Total raised</p>
+              <p className="mt-2 text-4xl font-semibold">
                 {formatUsd(datos.totalUsdc)}
               </p>
-              <p className="mt-3 text-xs opacity-60">
-                USDC verificados
-                {datos.network === "devnet" && " · red de pruebas"}
+              <p className="mt-3 text-xs opacity-70">
+                Verified USDC
+                {datos.network === "devnet" && " · test network"}
               </p>
             </article>
             <Stat
-              Icon={Users}
-              titulo="Participantes"
+              titulo="Participants"
               valor={datos.participants}
-              nota="En todas tus colectas"
+              nota="Across all your collections"
             />
             <Stat
-              Icon={Wallet}
-              titulo="Colectas activas"
+              titulo="Active collections"
               valor={datos.active}
-              nota="Actualmente en progreso"
+              nota="Open for contributions"
             />
           </div>
 
           <div className="mt-12">
             <div className="mb-6 flex items-center justify-between">
-              <div>
-                <h2 className="text-xl font-bold">Tus colectas</h2>
-                <p className="mt-1 text-sm opacity-60">
-                  Sigue el progreso de tus objetivos.
-                </p>
-              </div>
+              <h2 className="text-xl font-semibold">Your collections</h2>
               <Link href="/colectas" className="btn btn-ghost btn-sm">
-                Ver todas <ArrowUpRight size={16} />
+                View all <ArrowUpRight size={18} strokeWidth={1.5} />
               </Link>
             </div>
             {datos.collections.length === 0 && (
-              <EmptyState>Todavía no tienes colectas. Crea la primera.</EmptyState>
+              <EmptyState jar>You have no collections yet. Create the first one</EmptyState>
             )}
             <div className="grid gap-5 lg:grid-cols-2">
               {datos.collections.slice(0, 4).map((c) => (
@@ -103,9 +87,9 @@ function Content() {
           </div>
 
           <div className="mt-12">
-            <h2 className="mb-4 text-xl font-bold">Actividad reciente</h2>
+            <h2 className="mb-4 text-xl font-semibold">Recent activity</h2>
             {datos.activity.length === 0 ? (
-              <EmptyState>Aquí aparecerán los aportes verificados.</EmptyState>
+              <EmptyState jar>Verified contributions will show up here</EmptyState>
             ) : (
               <ContributionList aportes={datos.activity} privado />
             )}
@@ -117,22 +101,20 @@ function Content() {
 }
 
 function Stat({
-  Icon,
   titulo,
   valor,
   nota,
 }: {
-  Icon: typeof Users;
   titulo: string;
   valor: number;
   nota: string;
 }) {
   return (
     <article className="rounded-2xl border border-base-300 bg-base-100 p-6">
-      <Icon className="mb-5 text-primary" size={28} />
-      <p className="text-sm opacity-60">{titulo}</p>
-      <p className="mt-2 text-3xl font-bold">{valor}</p>
-      <p className="mt-3 text-xs opacity-60">{nota}</p>
+      
+      <p className="text-sm opacity-70">{titulo}</p>
+      <p className="mt-2 text-3xl font-semibold">{valor}</p>
+      <p className="mt-3 text-xs opacity-70">{nota}</p>
     </article>
   );
 }
