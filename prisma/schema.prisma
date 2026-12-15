@@ -22,11 +22,6 @@ enum ContributionStatus {
   FAILED
 }
 
-enum Token {
-  SOL
-  USDC
-}
-
 model User {
   id            String   @id @default(cuid())
   privyUserId   String   @unique
@@ -73,10 +68,12 @@ model Collection {
 model Contribution {
   id                   String             @id @default(cuid())
   collectionId         String
-  userId               String
+  userId               String?
   /// devnet o mainnet-beta: los totales nunca mezclan redes.
   network              String
-  inputToken           Token
+  /// "SOL" o "USDC".
+  inputToken           String
+  inputDecimals        Int?
   inputAmount          BigInt
   /// Precio SOL/USD de CoinGecko al cotizar. No cambia después.
   referencePriceUsd    Decimal?           @db.Decimal(20, 8)
@@ -97,7 +94,7 @@ model Contribution {
   confirmedAt          DateTime?
 
   collection Collection  @relation(fields: [collectionId], references: [id], onDelete: Restrict)
-  user       User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user       User?       @relation(fields: [userId], references: [id], onDelete: Restrict)
   swap       SwapRecord?
 
   @@index([collectionId, status])
