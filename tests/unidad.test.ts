@@ -1,3 +1,6 @@
+import { splitAmount } from "@/lib/montos";
+import { buildPayLink } from "@/lib/solana/pay-url";
+import { buildTransferUrl } from "@/lib/solana/pay";
 import { Keypair, SystemProgram, type PublicKey } from "@solana/web3.js";
 import { describe, expect, it } from "vitest";
 import type { SwapJupiter } from "@/lib/jupiter";
@@ -43,7 +46,7 @@ describe("montos y colectas", () => {
     expect(createSlug("¡Viaje a la Playa ñ!")).toMatch(
       /^viaje-a-la-playa-n-[0-9a-f]{6}$/,
     );
-    expect(createSlug("🎉")).toMatch(/^colecta-/);
+    expect(createSlug("🎉")).toMatch(/^collection-/);
     expect(createSlug("a")).not.toBe(createSlug("a"));
   });
 
@@ -106,7 +109,7 @@ describe("red", () => {
         ALLOW_MAINNET: "true",
         USDC_MINT: USDC_OFICIAL.devnet,
       },
-      () => expect(() => getConfig()).toThrow(/oficial/),
+      () => expect(() => getConfig()).toThrow(/official/),
     );
   });
 });
@@ -208,6 +211,45 @@ describe("instrucciones de Jupiter", () => {
         }),
     ],
   ])("rechaza un cambio que %s", (_nombre, mutate) => {
-    expect(prepare(mutate)).toThrow(/no es seguro/);
+    expect(prepare(mutate)).toThrow(/not safe/);
+  });
+});
+
+describe("enlace Solana Pay", () => {
+  const transferUrl = buildTransferUrl({
+    destinatario: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+    referencia: "So11111111111111111111111111111111111111112",
+    mensaje: "Viaje a la playa",
+  });
+  const armar = (appUrl: string, amount: string) =>
+    buildPayLink({ appUrl, colectaId: "c1", transferUrl, amount, solPrice: 100 });
+
+  it("sin https es una transfer request en SOL por el valor indicado", () => {
+    const enlace = new URL(armar("http://localhost:3000/c/x", "2.50")!);
+    expect(enlace.pathname).toBe("9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM");
+    expect(enlace.searchParams.get("amount")).toBe("0.025");
+    expect(enlace.searchParams.has("spl-token")).toBe(false);
+    expect(enlace.searchParams.get("message")).toBe("Viaje a la playa");
+  });
+
+  it("con https es una transaction request codificada", () => {
+    const enlace = armar("https://app.ejemplo.test/c/x", "5")!;
+    expect(enlace.startsWith("solana:https%3A%2F%2F")).toBe(true);
+    expect(decodeURIComponent(enlace.slice("solana:".length))).toBe(
+      "https://app.ejemplo.test/api/collections/c1/pay?amount=5",
+    );
+  });
+
+  it("no genera QR sin un monto válido", () => {
+    for (const amount of ["", "0", "0.001", "abc"]) {
+      expect(armar("http://localhost:3000", amount)).toBeNull();
+    }
+  });
+});
+
+describe("cuota por persona", () => {
+  it("redondea al centavo hacia arriba", () => {
+    expect(splitAmount(100_000_000, 4)).toBe("25");
+    expect(splitAmount(100_000_000, 3)).toBe("33.34");
   });
 });
