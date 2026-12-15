@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { Loading } from "@/components/aviso";
 import { PublicCollection } from "@/components/publica";
 import { toDto, listCollectionContributions } from "@/lib/server/colectas";
+import { getConfig } from "@/lib/server/config";
 import { db } from "@/lib/server/db";
 import { formatUsd } from "@/lib/montos";
 import { getAppUrl } from "@/lib/url";
@@ -78,7 +79,7 @@ async function Content({ slug }: { slug: string }) {
   return (
     <PublicCollection
       url={`${getAppUrl()}/c/${slug}`}
-      inicial={{ collection: dto, contributions: aportes }}
+      inicial={{ network: getConfig().red, collection: dto, contributions: aportes }}
     />
   );
 }
