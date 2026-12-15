@@ -11,14 +11,53 @@ import {
 } from "@solana/web3.js";
 import { describe, expect, it } from "vitest";
 import { USDC_OFICIAL } from "@/lib/server/config";
-import { buildOrcaInstructions, quoteSell, readPool } from "@/lib/solana/orca";
-import { buildUsdcInstructions, compileTransaction } from "@/lib/solana/transacciones";
+import { buildOrcaSwap } from "@/lib/solana/orca";
+import {
+  buildUsdcInstructions,
+  compileTransaction,
+  getAssociatedAccount,
+} from "@/lib/solana/transacciones";
 import { getSwappedLamports, verifyContribution } from "@/lib/solana/verificar";
 
 const ruta = process.env.DEVNET_KEYPAIR;
+const URL = "https://api.devnet.solana.com";
+
+// Solo simula: no firma ni envía. DEVNET_PAYER es la dirección pública de una
+// wallet de devnet con SOL.
+const pagador = process.env.DEVNET_PAYER;
+describe.skipIf(!process.env.PRUEBAS_EN_VIVO || !pagador)("devnet (simulado)", () => {
+  it("el cambio de Orca deposita al menos el mínimo en la cuenta del organizador", async () => {
+    const rpc = new Connection(URL, "confirmed");
+    const usdc = new PublicKey(USDC_OFICIAL.devnet);
+    const usuario = new PublicKey(pagador!);
+    const organizador = Keypair.generate().publicKey;
+    const swap = await buildOrcaSwap({
+      rpcUrl: URL,
+      usuario,
+      organizador,
+      usdcMint: usdc,
+      referencia: Keypair.generate().publicKey,
+      lamports: BigInt(20_000_000),
+    });
+    const { transaccion } = await compileTransaction(rpc, usuario, swap.instrucciones);
+    const destino = getAssociatedAccount(organizador, usdc);
+    const { value } = await rpc.simulateTransaction(
+      VersionedTransaction.deserialize(Buffer.from(transaccion, "base64")),
+      {
+        sigVerify: false,
+        accounts: { encoding: "base64", addresses: [destino.toBase58()] },
+      },
+    );
+    expect(value.err).toBeNull();
+    // Saldo en los bytes 64..72 de una cuenta de token.
+    const recibido = Buffer.from(value.accounts![0]!.data[0], "base64").readBigUInt64LE(64);
+    console.log(`estimado ${swap.estimado} mínimo ${swap.minimo} simulado ${recibido}`);
+    expect(recibido >= swap.minimo).toBe(true);
+  }, 120_000);
+});
 
 describe.skipIf(!process.env.PRUEBAS_EN_VIVO || !ruta)("devnet", () => {
-  const rpc = new Connection("https://api.devnet.solana.com", "confirmed");
+  const rpc = new Connection(URL, "confirmed");
   const usdc = new PublicKey(USDC_OFICIAL.devnet);
   const cargar = () =>
     Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(ruta!, "utf8"))));
@@ -44,37 +83,30 @@ describe.skipIf(!process.env.PRUEBAS_EN_VIVO || !ruta)("devnet", () => {
     }))!;
   }
 
-  it("cambia SOL por USDC en la cuenta de destino y luego lo envía", async () => {
+  it("cambia SOL por USDC para un organizador y envía USDC", async () => {
     const payer = cargar();
     const referencia = Keypair.generate().publicKey;
-    const lamports = BigInt(100_000_000);
-    const pool = await readPool(rpc, usdc.toBase58());
-    const esperado = quoteSell(pool, lamports);
-    const minimo = (esperado * BigInt(97)) / BigInt(100);
-    // El USDC vuelve a la propia wallet para probar después el envío directo.
-    const cambio = await send(
-      payer,
-      buildOrcaInstructions({
-        pool,
-        usuario: payer.publicKey,
-        organizador: payer.publicKey,
-        usdcMint: usdc,
-        referencia,
-        lamports,
-        minimo,
+    const lamports = BigInt(20_000_000);
+    // El USDC va a una cuenta nueva, como la de un organizador.
+    const organizador = Keypair.generate().publicKey;
+    const swap = await buildOrcaSwap({
+      rpcUrl: URL,
+      usuario: payer.publicKey,
+      organizador,
+      usdcMint: usdc,
+      referencia,
+      lamports,
+    });
+    const cambio = await send(payer, swap.instrucciones);
+    expect(
+      verifyContribution(cambio, {
+        organizador: organizador.toBase58(),
+        usdcMint: usdc.toBase58(),
+        referencia: referencia.toBase58(),
+        minimo: swap.minimo,
       }),
-    );
+    ).toMatchObject({ ok: true });
     expect(getSwappedLamports(cambio)).toBe(lamports);
-    const saldo = (lista: typeof cambio.meta) =>
-      (b: string) =>
-        BigInt(
-          (b === "pre" ? lista!.preTokenBalances : lista!.postTokenBalances)!.find(
-            (t) => t.mint === usdc.toBase58() && t.owner === payer.publicKey.toBase58(),
-          )?.uiTokenAmount.amount ?? "0",
-        );
-    const recibido = saldo(cambio.meta)("post") - saldo(cambio.meta)("pre");
-    console.log(`estimado ${esperado} / recibido ${recibido} (millonésimas de USDC)`);
-    expect(Number(recibido)).toBeCloseTo(Number(esperado), -4);
 
     const destino = Keypair.generate().publicKey;
     const ref2 = Keypair.generate().publicKey;
