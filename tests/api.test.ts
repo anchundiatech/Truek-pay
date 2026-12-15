@@ -8,7 +8,7 @@ import {
   VersionedTransaction,
 } from "@solana/web3.js";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildTestSolTx, buildTestSwap, buildTestTx } from "./fixtures";
+import { buildTestPool, buildTestSwap, buildTestTx } from "./fixtures";
 
 const estado = vi.hoisted(() => ({
   altura: 10,
@@ -162,6 +162,18 @@ describe.skipIf(!conBd)("API", async () => {
           (signature) => ({ signature }),
         ) as never,
     );
+    // Pool de prueba de devnet: 100 USDC por SOL y 1000 USDC de liquidez.
+    vi.spyOn(rpc, "getAccountInfo").mockImplementation(
+      async () =>
+        ({
+          owner: new PublicKey("whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"),
+          data: buildTestPool(new PublicKey(USDC)),
+        }) as never,
+    );
+    vi.spyOn(rpc, "getTokenAccountBalance").mockResolvedValue({
+      context: { slot: 1 },
+      value: { amount: "1000000000" },
+    } as never);
     vi.spyOn(rpc, "getSignatureStatuses").mockResolvedValue({
       context: { slot: 1 },
       value: [null],
@@ -519,25 +531,19 @@ describe.skipIf(!conBd)("API", async () => {
     expect((await readSummary()).datos.collection.totalUsdc).toBe(30_000_000);
   });
 
-  it("pago en SOL sin cuenta: se muestra en USDC al precio de CoinGecko", async () => {
+  it("un envío de SOL sin cambio no suma nada", async () => {
     const { org, colecta } = await setupScenario();
     const { getCollectionReference } = await import("@/lib/solana/pay");
     const referencia = getCollectionReference(colecta.id);
     const movil = Keypair.generate().publicKey;
-    cadena.porFirma.set(
-      "firma-sol",
-      buildTestSolTx([movil, org.wallet.publicKey, new PublicKey(referencia)], 100_000_000),
-    );
+    // El organizador no recibe USDC.
+    mockExecuted("firma-sol", movil, org.wallet.publicKey, referencia, 0);
     cadena.porReferencia.set(referencia, ["firma-sol"]);
     const { datos } = await readResponse(
       rutas.resumen.GET(buildRequest(null), withKey(colecta.id)),
     );
-    expect(datos.collection.totalUsdc).toBe(15_000_000);
-    expect(datos.contributions[0]).toMatchObject({
-      inputToken: "SOL",
-      inputAmount: 100_000_000,
-      referencePriceUsd: 150,
-    });
+    expect(datos.collection.totalUsdc).toBe(0);
+    expect(datos.contributions).toHaveLength(0);
   });
 
   it("pago sin cuenta: se suma una sola vez", async () => {
@@ -632,12 +638,10 @@ describe.skipIf(!conBd)("API", async () => {
     );
     expect(cotizacion.datos).toMatchObject({
       estimatedUsd: 75_000_000,
-      available: false,
+      // En devnet manda el precio del pool (100), no el de mercado (150).
+      estimatedUsdc: expect.closeTo(49_975_000, -2),
+      available: true,
     });
-    // En devnet no hay intercambio: no se puede iniciar.
-    expect(
-      (await contribute(ana, colecta.id, { token: "SOL", amount: "0.5" })).estado,
-    ).toBe(409);
   });
 
   it("SOL a USDC (mainnet simulada): guarda precio y registra lo recibido", async () => {
