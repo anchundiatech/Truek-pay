@@ -37,7 +37,7 @@ const sinConfigurar: Sesion = {
     return null;
   },
   async signWithWallet() {
-    throw new Error("El inicio de sesión no está configurado.");
+    throw new Error("Sign-in is not configured.");
   },
 };
 
@@ -54,7 +54,7 @@ function SessionBridge({ children }: { children: ReactNode }) {
     async (transaccion, direccion, red) => {
       const wallet = wallets.find((w) => w.address === direccion);
       if (!wallet) {
-        throw new Error("No encontramos tu wallet. Vuelve a iniciar sesión.");
+        throw new Error("We could not find your wallet. Sign in again.");
       }
       const { signedTransaction } = await signTransaction({
         transaction: Uint8Array.from(atob(transaccion), (c) => c.charCodeAt(0)),
