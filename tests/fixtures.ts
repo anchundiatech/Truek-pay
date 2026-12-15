@@ -103,21 +103,3 @@ export function buildTestSwap(
     otherInstructions: [],
   };
 }
-
-/** Cuenta de un Whirlpool SOL/USDC con los campos que lee la app. */
-export function buildTestPool(usdcMint: PublicKey, rate = 100) {
-  const datos = Buffer.alloc(653);
-  datos.writeUInt16LE(8, 41); // tickSpacing
-  datos.writeUInt16LE(500, 45); // comisión 0,05 %
-  const sqrtPrice = BigInt(Math.round(Math.sqrt(rate / 1000) * 2 ** 64));
-  datos.writeBigUInt64LE(sqrtPrice & BigInt("0xffffffffffffffff"), 65);
-  datos.writeBigUInt64LE(sqrtPrice >> BigInt(64), 73);
-  datos.writeInt32LE(-23000, 81);
-  // Liquidez enorme: el cambio de la prueba apenas mueve el precio.
-  datos.writeBigUInt64LE(BigInt("1000000000000000"), 49);
-  WSOL.toBuffer().copy(datos, 101);
-  Clave.unique().toBuffer().copy(datos, 133);
-  usdcMint.toBuffer().copy(datos, 181);
-  Clave.unique().toBuffer().copy(datos, 213);
-  return datos;
-}
