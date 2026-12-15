@@ -13,13 +13,14 @@ import {
 } from "lucide-react";
 import { getErrorMessage, useApi, useQuery } from "@/lib/api";
 import { shorten, formatUsd } from "@/lib/montos";
-import type { AporteDto, ColectaDto } from "@/lib/tipos";
+import type { AporteDto, ColectaDto, Red } from "@/lib/tipos";
 import { Notice, Loading, EmptyState } from "./aviso";
 import { countParticipants, formatDate, StatusBadge, ContributionList, ProgressBar } from "./colecta";
 import { Share } from "./compartir";
 import { CollectionForm } from "./formulario-colecta";
 
 export interface Resumen {
+  network: Red;
   collection: ColectaDto;
   contributions: AporteDto[];
 }
