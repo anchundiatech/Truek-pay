@@ -11,7 +11,7 @@ export async function GET(
   await connection();
   const { slug } = await params;
   const c = await db().collection.findUnique({ where: { slug } });
-  if (!c) return new Response("No existe", { status: 404 });
+  if (!c) return new Response("Not found", { status: 404 });
   const avance = Number((c.totalUsdc * BigInt(100)) / c.goalUsd);
 
   return new ImageResponse(
@@ -36,7 +36,7 @@ export async function GET(
             {c.title}
           </div>
           <div style={{ display: "flex", fontSize: 36, marginTop: 24 }}>
-            {`${formatUsd(Number(c.totalUsdc))} de ${formatUsd(Number(c.goalUsd))}`}
+            {`${formatUsd(Number(c.totalUsdc))} of ${formatUsd(Number(c.goalUsd))}`}
           </div>
           <div
             style={{
@@ -57,7 +57,7 @@ export async function GET(
           </div>
         </div>
         <div style={{ display: "flex", fontSize: 30, opacity: 0.7 }}>
-          Juntos hacemos más.
+          Together we do more
         </div>
       </div>
     ),
