@@ -26,19 +26,18 @@ function Content() {
   return (
     <>
       <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-3xl font-bold">Mis colectas</h1>
-        <Link href="/colectas/nueva" className="btn btn-primary rounded-xl">
-          <Plus size={19} />
-          Crear colecta
+        <h1 className="text-3xl font-semibold">My collections</h1>
+        <Link href="/colectas/nueva" className="btn btn-primary">
+          <Plus size={18} strokeWidth={1.5} />
+          Create collection
         </Link>
       </header>
 
       {locales.length > 0 && (
-        <div className="mb-8 rounded-2xl border border-warning p-5">
-          <h2 className="font-bold">Colectas guardadas en este navegador</h2>
+        <div className="mb-8 rounded-2xl border border-base-300 p-6">
+          <h2 className="font-semibold">Collections saved in this browser</h2>
           <p className="text-sm opacity-70">
-            Son de la versión anterior. Importa las tuyas para conservarlas; los
-            pagos antiguos no se trasladan al total.
+            They come from the previous version. Import yours to keep them. Old payments do not count toward the total.
           </p>
           <ul className="divide-y divide-base-300">
             {locales.map((l) => (
@@ -50,7 +49,7 @@ function Content() {
 
       {error && <Notice retry={reload}>{error}</Notice>}
       {!datos && cargando && <Loading />}
-      {datos?.length === 0 && <EmptyState>Todavía no tienes colectas.</EmptyState>}
+      {datos?.length === 0 && <EmptyState jar>You have no collections yet</EmptyState>}
       <div className="grid gap-5 lg:grid-cols-2">
         {datos?.map((c) => (
           <CollectionCard key={c.id} colecta={c} />
