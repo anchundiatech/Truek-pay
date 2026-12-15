@@ -52,23 +52,19 @@ export function verifyContribution(
   return { ok: true, recibido, pagador };
 }
 
-/** Comprueba que el organizador recibió SOL en una transacción ya ejecutada. */
-export function verifySolPayment(
-  tx: ParsedTransactionWithMeta,
-  esperado: { organizador: string; referencia: string },
-): Verificacion {
-  if (!tx.meta || tx.meta.err) {
-    return { ok: false, motivo: "The transaction failed." };
+/**
+ * Lamports que entraron a un pool (cuentas de SOL envuelto) en la transacción,
+ * o `null` si no hubo cambio desde SOL.
+ */
+export function getSwappedLamports(tx: ParsedTransactionWithMeta): bigint | null {
+  const antes = new Map(
+    (tx.meta?.preTokenBalances ?? []).map((b) => [b.accountIndex, b.uiTokenAmount.amount]),
+  );
+  let mayor = BigInt(0);
+  for (const b of tx.meta?.postTokenBalances ?? []) {
+    if (b.mint !== "So11111111111111111111111111111111111111112") continue;
+    const delta = BigInt(b.uiTokenAmount.amount) - BigInt(antes.get(b.accountIndex) ?? "0");
+    if (delta > mayor) mayor = delta;
   }
-  const cuentas = tx.transaction.message.accountKeys.map((c) => c.pubkey.toBase58());
-  const [pagador] = cuentas;
-  const i = cuentas.indexOf(esperado.organizador);
-  if (!cuentas.includes(esperado.referencia) || i <= 0) {
-    return { ok: false, motivo: "The transaction does not belong to this contribution." };
-  }
-  const recibido = BigInt(tx.meta.postBalances[i] - tx.meta.preBalances[i]);
-  if (recibido <= BigInt(0)) {
-    return { ok: false, motivo: "The collection wallet did not receive SOL." };
-  }
-  return { ok: true, recibido, pagador };
+  return mayor > BigInt(0) ? mayor : null;
 }
