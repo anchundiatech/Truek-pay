@@ -1,13 +1,14 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { Prisma, type Collection, type User } from "@/generated/prisma/client";
-import { shorten } from "@/lib/montos";
+import { shorten, splitAmount } from "@/lib/montos";
 import type { AporteDto, ColectaDto, Estado, Red } from "@/lib/tipos";
 import {
   cambiosColecta,
   colectaImportada,
   nuevaColecta,
 } from "@/lib/validacion";
+import { buildTransferUrl, getCollectionReference } from "@/lib/solana/pay";
 import { getConfig } from "./config";
 import { db } from "./db";
 import { ErrorApi } from "./errores";
@@ -35,7 +36,7 @@ export function createSlug(titulo: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .slice(0, 40)
     .replace(/^-+|-+$/g, "");
-  return `${base || "colecta"}-${randomBytes(3).toString("hex")}`;
+  return `${base || "collection"}-${randomBytes(3).toString("hex")}`;
 }
 
 /** El total sale siempre de los aportes verificados, nunca del navegador. */
@@ -61,7 +62,7 @@ export async function recalculate(collectionId: string) {
 
 export const getPublicName = (u: Pick<User, "displayName" | "walletAddress">) =>
   u.displayName ??
-  (u.walletAddress ? shorten(u.walletAddress) : "Organizador");
+  (u.walletAddress ? shorten(u.walletAddress) : "Organizer");
 
 async function countParticipants(ids: string[]) {
   const filas = await db().contribution.groupBy({
@@ -91,6 +92,8 @@ export async function toDtos(
     description: c.description,
     imageUrl: c.imageUrl,
     goalUsd: Number(c.goalUsd),
+    splitCount: c.splitCount,
+    shareUsdc: c.splitCount ? splitAmount(Number(c.goalUsd), c.splitCount) : null,
     totalUsdc: Number(c.totalUsdc),
     participants: cuenta.get(c.id) ?? 0,
     organizerWallet: c.organizerWallet,
@@ -100,6 +103,13 @@ export async function toDtos(
     createdAt: c.createdAt.toISOString(),
     isOwner: usuario?.id === c.creatorId,
     acceptsContributions: acceptsContributions(c),
+    payUrl: acceptsContributions(c)
+      ? buildTransferUrl({
+          destinatario: c.organizerWallet,
+          referencia: getCollectionReference(c.id),
+          mensaje: c.title,
+        })
+      : null,
   }));
 }
 
@@ -114,14 +124,14 @@ export async function findCollection(clave: string) {
     where: { OR: [{ slug: clave }, { id: clave }] },
     include: { creator: true },
   });
-  if (!colecta) throw new ErrorApi(404, "Esta colecta no existe.");
+  if (!colecta) throw new ErrorApi(404, "This collection does not exist.");
   return colecta;
 }
 
 export async function findOwnCollection(clave: string, usuario: User) {
   const colecta = await findCollection(clave);
   if (colecta.creatorId !== usuario.id) {
-    throw new ErrorApi(403, "Solo quien organiza puede cambiar esta colecta.");
+    throw new ErrorApi(403, "Only the organizer can change this collection.");
   }
   return colecta;
 }
@@ -182,7 +192,7 @@ export async function updateCollection(
   const colecta = await findOwnCollection(clave, usuario);
   const { closed, ...cambios } = cambiosColecta.parse(entrada);
   if (colecta.status === "CLOSED") {
-    throw new ErrorApi(409, "La colecta está cerrada y ya no se puede editar.");
+    throw new ErrorApi(409, "This collection is closed and can no longer be edited.");
   }
   if (
     cambios.organizerWallet &&
@@ -191,7 +201,7 @@ export async function updateCollection(
   ) {
     throw new ErrorApi(
       409,
-      "No se puede cambiar la wallet receptora cuando ya hay aportes iniciados.",
+      "The receiving wallet cannot change once contributions have started.",
     );
   }
   await db().collection.update({
@@ -208,7 +218,7 @@ export async function deleteCollection(usuario: User, clave: string) {
     where: { collectionId: colecta.id, status: { not: "FAILED" } },
   });
   if (vivos > 0) {
-    throw new ErrorApi(409, "Tiene aportes: ciérrala en lugar de eliminarla.");
+    throw new ErrorApi(409, "It has contributions. Close it instead of deleting it.");
   }
   await db().$transaction([
     db().contribution.deleteMany({
@@ -238,7 +248,11 @@ export function toContributionDto(
     status: a.status,
     failureReason: a.failureReason,
     payerWallet: a.payerWallet,
-    contributorName: a.user.displayName,
+    // En el pago sin sesión la cuenta no identifica a quien pagó.
+    contributorName:
+      a.reference === getCollectionReference(a.collection.id)
+        ? null
+        : a.user.displayName,
     transactionSignature: a.transactionSignature,
     network: a.network as Red,
     createdAt: a.createdAt.toISOString(),
