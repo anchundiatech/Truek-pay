@@ -7,6 +7,7 @@ import { HandHeart } from "lucide-react";
 import { useQuery } from "@/lib/api";
 import { useSession } from "@/lib/auth/cliente";
 import { EmptyState } from "./aviso";
+import { ContributeForm } from "./aportar";
 import { WalletPayment } from "./pago-wallet";
 import { countParticipants, formatDate, StatusBadge, ContributionList, ProgressBar, ShareSummary } from "./colecta";
 import { Share } from "./compartir";
@@ -16,7 +17,7 @@ import { Brand } from "./marca";
 const PASOS = [
   "Open the collection",
   "Connect your wallet",
-  "Check the amount (paid in SOL)",
+  "Choose USDC or SOL",
   "Confirm your contribution",
   "Check the result",
 ];
@@ -96,12 +97,18 @@ export function PublicCollection({ inicial, url }: { inicial: Resumen; url: stri
                 </Link>
               </EmptyState>
             ) : (
-              <WalletPayment
-                colectaId={c.id}
-                url={url}
-                share={c.shareUsdc}
-                onConfirm={reload}
-              />
+              <>
+                <WalletPayment
+                  colectaId={c.id}
+                  url={url}
+                  share={c.shareUsdc}
+                  onConfirm={reload}
+                />
+                <div className="mt-8 border-t border-base-300 pt-6">
+                  <h3 className="mb-3 font-semibold">Or pay with your TRUEK PAY wallet</h3>
+                  <ContributeForm colectaId={c.id} slug={c.slug} onConfirm={reload} />
+                </div>
+              </>
             )
           ) : (
             <EmptyState>This collection no longer accepts contributions</EmptyState>
