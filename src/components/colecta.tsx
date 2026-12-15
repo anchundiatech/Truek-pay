@@ -24,8 +24,13 @@ const Tag = ([texto, color]: [string, string]) => (
 export const StatusBadge = ({ estado }: { estado: Estado }) =>
   Tag(estados[estado]);
 
+/** Con dos decimales y sin redondear hacia arriba: no llega a 100 antes de tiempo. */
 export const getPercentage = (c: Pick<ColectaDto, "totalUsdc" | "goalUsd">) =>
-  Math.floor((c.totalUsdc / c.goalUsd) * 100);
+  Math.floor((c.totalUsdc * 10_000) / c.goalUsd) / 100;
+
+/** Con coma decimal: 22,89%. */
+export const formatPercentage = (valor: number) =>
+  `${valor.toLocaleString("es-CO", { maximumFractionDigits: 2 })}%`;
 
 export const countParticipants = (n: number) =>
   `${n} ${n === 1 ? "participant" : "participants"}`;
@@ -49,7 +54,7 @@ export function ProgressBar({ colecta }: { colecta: ColectaDto }) {
             of {formatUsd(colecta.goalUsd)} in USDC
           </p>
         </div>
-        <span className="text-sm font-medium">{avance}%</span>
+        <span className="text-sm font-medium">{formatPercentage(avance)}</span>
       </div>
       <progress
         aria-label="Collection progress"
