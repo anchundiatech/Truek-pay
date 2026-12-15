@@ -1,10 +1,11 @@
 "use client";
 
-// Aporte sin cuenta: conectar la wallet, firmar y enviar.
+// Aporte sin cuenta: conectar la wallet, firmar y enviar. Con SOL, la
+// transacción lo cambia a USDC.
 import { useState } from "react";
 import { Send } from "lucide-react";
 import { getErrorMessage, useQuery } from "@/lib/api";
-import { fromUnits, toLamports, toUnits } from "@/lib/montos";
+import { fromUnits, toUnits } from "@/lib/montos";
 import { connectExternalWallet, useExternalWallet } from "@/lib/wallet-externa";
 import type { Red } from "@/lib/tipos";
 import { Notice } from "./aviso";
@@ -22,12 +23,22 @@ export function WalletPayment({
   onConfirm: () => void;
 }) {
   const hayWallet = useExternalWallet();
-  const precio = useQuery<{ usd: number }>("/api/prices/sol").datos?.usd;
   const [amount, setAmount] = useState(share ?? "");
+  const [token, setToken] = useState<"USDC" | "SOL">("USDC");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recibo, setRecibo] = useState<{ firma: string; red: Red } | null>(null);
   const [confirmado, setConfirmado] = useState(false);
+  const precio = useQuery<{
+    usd: number;
+    fetchedAt: string;
+    swapRate: number | null;
+    lamports: number | null;
+  }>(
+    token === "SOL" && toUnits(amount)
+      ? `/api/prices/sol?usdc=${encodeURIComponent(amount)}`
+      : null,
+  ).datos;
 
   async function pay(evento: React.SubmitEvent) {
     evento.preventDefault();
@@ -40,7 +51,7 @@ export function WalletPayment({
       const respuesta = await fetch(`/api/collections/${colectaId}/pay`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ account: wallet.direccion, amount }),
+        body: JSON.stringify({ account: wallet.direccion, amount, token }),
       });
       const datos = await respuesta.json();
       if (!respuesta.ok) throw new Error(datos.error);
@@ -73,8 +84,7 @@ export function WalletPayment({
     }
   }
 
-  const valor = toUnits(amount);
-  const enSol = valor && precio ? fromUnits(toLamports(valor, precio), 9) : null;
+  const enSol = precio?.lamports ? fromUnits(precio.lamports, 9) : null;
 
   if (!hayWallet) {
     const destino = encodeURIComponent(url);
@@ -111,6 +121,19 @@ export function WalletPayment({
           </a>
         </Notice>
       )}
+      <div role="group" aria-label="Currency" className="join mb-3">
+        {(["USDC", "SOL"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            aria-pressed={token === t}
+            className={`btn btn-sm join-item ${token === t ? "btn-primary" : ""}`}
+            onClick={() => setToken(t)}
+          >
+            Pay with {t}
+          </button>
+        ))}
+      </div>
       <form onSubmit={pay} className="flex flex-wrap gap-3">
         <label className="input">
           <input
@@ -135,11 +158,13 @@ export function WalletPayment({
           Contribute
         </button>
       </form>
-      <p className="mt-2 text-sm opacity-70">
-        {enSol
-          ? `You send about ${enSol} SOL (CoinGecko price).`
-          : "You pay in SOL; the amount is its value in USDC."}
-      </p>
+      {token === "SOL" && (
+        <p className="mt-2 text-sm opacity-70">
+          {enSol && precio
+            ? `About ${enSol} SOL is swapped to USDC in the same transaction, at about ${precio.swapRate?.toFixed(2)} USDC per SOL. Market price (CoinGecko, ${new Date(precio.fetchedAt).toLocaleTimeString("en-US")}): $${precio.usd}. On devnet the swap uses a small Orca test pool.`
+            : "Your SOL is swapped to USDC in the same transaction."}
+        </p>
+      )}
     </div>
   );
 }
