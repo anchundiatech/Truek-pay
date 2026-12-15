@@ -1,4 +1,4 @@
-// Importes en unidades base (USDC y USD: 6 decimales; SOL: 9) para no usar floats.
+
 
 generator client {
   provider = "prisma-client"
@@ -50,6 +50,8 @@ model Collection {
   imageUrl        String?
   /// Objetivo en millonésimas de dólar.
   goalUsd         BigInt
+  /// Entre cuántas personas se reparte la meta.
+  splitCount      Int?
   /// Caché de la suma de aportes CONFIRMED; se recalcula en el servidor.
   totalUsdc       BigInt           @default(0)
   organizerWallet String
