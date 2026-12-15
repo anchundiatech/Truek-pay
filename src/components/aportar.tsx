@@ -289,7 +289,9 @@ export function ContributeForm({
           </dl>
           {quote.price && (
             <p className="mt-3 text-xs opacity-70">
-              The price is a market reference, so the swap result can vary.
+              {quote.network === "devnet"
+                ? "The swap uses a small Orca test pool on devnet. Its rate differs from the CoinGecko market price."
+                : "The price is a market reference, so the swap result can vary."}
             </p>
           )}
           {quote.available ? (
