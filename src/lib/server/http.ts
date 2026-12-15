@@ -23,7 +23,7 @@ export async function respond(
     }
     console.error(error);
     return Response.json(
-      { error: "Algo salió mal. Inténtalo de nuevo." },
+      { error: "Something went wrong. Try again." },
       { status: 500 },
     );
   }
@@ -33,6 +33,6 @@ export async function readBody(peticion: Request): Promise<unknown> {
   try {
     return await peticion.json();
   } catch {
-    throw new ErrorApi(400, "La petición no es válida.");
+    throw new ErrorApi(400, "The request is not valid.");
   }
 }
