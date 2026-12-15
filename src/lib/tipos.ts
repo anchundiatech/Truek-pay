@@ -12,6 +12,10 @@ export interface ColectaDto {
   description: string;
   imageUrl: string | null;
   goalUsd: number;
+  /** Entre cuántas personas se reparte la meta. */
+  splitCount: number | null;
+  /** Cuota de cada persona en USDC, p. ej. "33.34". */
+  shareUsdc: string | null;
   totalUsdc: number;
   participants: number;
   organizerWallet: string;
@@ -21,6 +25,8 @@ export interface ColectaDto {
   createdAt: string;
   isOwner: boolean;
   acceptsContributions: boolean;
+  /** Transfer request de Solana Pay (SOL), todavía sin monto. */
+  payUrl: string | null;
 }
 
 export interface AporteDto {
