@@ -14,7 +14,6 @@ import type { Resumen } from "./gestion";
 import { Brand } from "./marca";
 
 const PASOS = [
-  "Open the collection",
   "Scan the QR code with your wallet",
   "Check the amount",
   "Confirm your contribution",
@@ -82,7 +81,7 @@ export function PublicCollection({ inicial, url }: { inicial: Resumen; url: stri
         </div>
 
         <div className="mt-5">
-          <Share url={url} titulo={c.title} colectaId={c.id} payUrl={c.payUrl} share={c.shareUsdc} />
+          <Share url={url} titulo={c.title} colectaId={c.id} payUrl={c.payUrl} share={c.shareUsdc} soloQr />
         </div>
 
         <section id="aportar" className="mt-12 scroll-mt-4">
@@ -103,6 +102,7 @@ export function PublicCollection({ inicial, url }: { inicial: Resumen; url: stri
                 url={url}
                 payUrl={c.payUrl}
                 share={c.shareUsdc}
+                red={(datos ?? inicial).network}
                 onConfirm={reload}
               />
             </>
@@ -113,7 +113,7 @@ export function PublicCollection({ inicial, url }: { inicial: Resumen; url: stri
 
         <section className="mt-12">
           <h2 className="mb-4 text-xl font-semibold">How to take part</h2>
-          <ol className="grid gap-4 sm:grid-cols-5">
+          <ol className="grid gap-4 sm:grid-cols-4">
             {PASOS.map((paso, i) => (
               <li key={paso} className="border-t border-base-300 pt-3">
                 <span className="font-mono text-sm opacity-70">{i + 1}</span>
