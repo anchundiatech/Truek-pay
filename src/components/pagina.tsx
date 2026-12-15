@@ -34,8 +34,7 @@ export function PageLayout({
       <section className="min-w-0 flex-1 p-5 md:p-10">
         {!configurado ? (
           <Notice tipo="aviso">
-            El inicio de sesión no está configurado. Falta
-            NEXT_PUBLIC_PRIVY_APP_ID (consulta el README).
+            Sign-in is not configured. NEXT_PUBLIC_PRIVY_APP_ID is missing (see the README).
           </Notice>
         ) : !listo || !autenticado ? (
           <Loading />
