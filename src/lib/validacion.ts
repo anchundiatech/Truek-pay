@@ -97,6 +97,7 @@ export const pedidoAporte = pedidoCotizacion.extend({
 export const pedidoPago = z.object({
   account: z.string().refine(isWallet, "The wallet address is not valid."),
   amount: z.string().max(30),
+  token: z.enum(["USDC", "SOL"]).default("USDC"),
 });
 
 export const pedidoConfirmacion = z.object({
