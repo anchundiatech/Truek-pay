@@ -7,7 +7,6 @@ import { HandHeart } from "lucide-react";
 import { useQuery } from "@/lib/api";
 import { useSession } from "@/lib/auth/cliente";
 import { EmptyState } from "./aviso";
-import { ContributeForm } from "./aportar";
 import { WalletPayment } from "./pago-wallet";
 import { countParticipants, formatDate, StatusBadge, ContributionList, ProgressBar, ShareSummary } from "./colecta";
 import { Share } from "./compartir";
@@ -16,8 +15,8 @@ import { Brand } from "./marca";
 
 const PASOS = [
   "Open the collection",
-  "Connect your wallet",
-  "Choose USDC or SOL",
+  "Scan the QR code with your wallet",
+  "Check the amount",
   "Confirm your contribution",
   "Check the result",
 ];
@@ -89,27 +88,24 @@ export function PublicCollection({ inicial, url }: { inicial: Resumen; url: stri
         <section id="aportar" className="mt-12 scroll-mt-4">
           <h2 className="mb-4 text-xl font-semibold">Your contribution</h2>
           {c.acceptsContributions ? (
-            c.isOwner ? (
-              <EmptyState>
-                This collection is yours.{" "}
-                <Link className="link" href={`/colectas/${c.id}`}>
-                  Manage it
-                </Link>
-              </EmptyState>
-            ) : (
-              <>
-                <WalletPayment
-                  colectaId={c.id}
-                  url={url}
-                  share={c.shareUsdc}
-                  onConfirm={reload}
-                />
-                <div className="mt-8 border-t border-base-300 pt-6">
-                  <h3 className="mb-3 font-semibold">Or pay with your TRUEK PAY wallet</h3>
-                  <ContributeForm colectaId={c.id} slug={c.slug} onConfirm={reload} />
-                </div>
-              </>
-            )
+            <>
+              {c.isOwner && (
+                <p className="mb-4 text-sm opacity-70">
+                  This collection is yours: show this QR to your friends. Your
+                  receiving wallet cannot pay it.{" "}
+                  <Link className="link" href={`/colectas/${c.id}`}>
+                    Manage it
+                  </Link>
+                </p>
+              )}
+              <WalletPayment
+                colectaId={c.id}
+                url={url}
+                payUrl={c.payUrl}
+                share={c.shareUsdc}
+                onConfirm={reload}
+              />
+            </>
           ) : (
             <EmptyState>This collection no longer accepts contributions</EmptyState>
           )}
