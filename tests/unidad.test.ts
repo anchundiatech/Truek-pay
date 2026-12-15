@@ -1,17 +1,15 @@
 import { formatPercentage, getPercentage } from "@/components/colecta";
-import {
-  buildOrcaInstructions,
-  lamportsFor,
-  ORCA_PROGRAM,
-  parsePool,
-  quoteSell,
-} from "@/lib/solana/orca";
+import { payToOrganizer, toWeb3Instruction } from "@/lib/solana/orca";
 import { getSwappedLamports } from "@/lib/solana/verificar";
-import { buildTestPool } from "./fixtures";
 import { splitAmount } from "@/lib/montos";
 import { buildPayLink } from "@/lib/solana/pay-url";
 import { buildTransferUrl } from "@/lib/solana/pay";
-import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
+import {
+  Keypair,
+  PublicKey,
+  SystemProgram,
+  TransactionInstruction,
+} from "@solana/web3.js";
 import { describe, expect, it } from "vitest";
 import type { SwapJupiter } from "@/lib/jupiter";
 import { toUnits, fromUnits } from "@/lib/montos";
@@ -269,44 +267,39 @@ describe("cuota por persona", () => {
 
 describe("cambio SOL -> USDC en devnet (Orca)", () => {
   const usdc = new PublicKey("4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
-  const pool = parsePool(buildTestPool(usdc, 9), usdc.toBase58());
 
-  it("lee el precio del pool y rechaza otro USDC", () => {
-    expect(pool.rate).toBeCloseTo(9, 6);
-    expect(() =>
-      parsePool(buildTestPool(usdc), Keypair.generate().publicKey.toBase58()),
-    ).toThrow();
+  it("convierte las instrucciones de kit conservando firmas y escritura", () => {
+    const cuenta = Keypair.generate().publicKey.toBase58();
+    const i = toWeb3Instruction({
+      programAddress: SystemProgram.programId.toBase58() as never,
+      accounts: [0, 1, 2, 3].map((role) => ({ address: cuenta as never, role })),
+      data: new Uint8Array([7]),
+    });
+    expect(i.keys.map((c) => [c.isSigner, c.isWritable])).toEqual([
+      [false, false],
+      [false, true],
+      [true, false],
+      [true, true],
+    ]);
+    expect([...i.data]).toEqual([7]);
   });
 
-  it("cuenta cuánto mueve el precio un cambio en un pool pequeño", () => {
-    const chico = { ...pool, liquidity: 141_000_000 };
-    const poco = Number(quoteSell(chico, BigInt(1_000_000))) / 1_000_000;
-    const mucho = Number(quoteSell(chico, BigInt(100_000_000))) / 100_000_000;
-    expect(mucho).toBeLessThan(poco * 0.95);
-    // Lo pedido para recibir 0,5 USDC rinde, como mínimo, 0,5 USDC.
-    const lamports = lamportsFor(chico, BigInt(500_000))!;
-    expect(Number(quoteSell(chico, lamports))).toBeGreaterThanOrEqual(499_999);
-    expect(lamportsFor(chico, BigInt(10) ** BigInt(12))).toBeNull();
-  });
-
-  it("deposita en la cuenta del organizador y lleva la referencia", () => {
+  it("manda el USDC a la cuenta del organizador, no a la de quien paga", () => {
     const usuario = Keypair.generate().publicKey;
     const organizador = Keypair.generate().publicKey;
-    const referencia = Keypair.generate().publicKey;
-    const instrucciones = buildOrcaInstructions({
-      pool,
-      usuario,
-      organizador,
-      usdcMint: usdc,
-      referencia,
-      lamports: BigInt(50_000_000),
-      minimo: BigInt(440_000),
+    const origen = getAssociatedAccount(usuario, usdc);
+    const destino = getAssociatedAccount(organizador, usdc);
+    const meta = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: true });
+    const cambio = new TransactionInstruction({
+      programId: Keypair.generate().publicKey,
+      keys: [meta(origen)],
+      data: Buffer.alloc(0),
     });
-    const cambio = instrucciones.find((i) => i.programId.equals(ORCA_PROGRAM))!;
-    expect(cambio.keys[5].pubkey).toEqual(getAssociatedAccount(organizador, usdc));
-    expect(cambio.data.readBigUInt64LE(8)).toBe(BigInt(50_000_000));
-    expect(cambio.data.readBigUInt64LE(16)).toBe(BigInt(440_000));
-    expect(instrucciones.at(-1)!.keys.some((k) => k.pubkey.equals(referencia))).toBe(true);
+    const salida = payToOrganizer([cambio], usuario, organizador, usdc);
+    expect(salida).toHaveLength(2);
+    expect(salida[0].keys[1].pubkey).toEqual(destino);
+    expect(salida[1].keys[0].pubkey).toEqual(destino);
+    expect(() => payToOrganizer([], usuario, organizador, usdc)).toThrow();
   });
 
   it("distingue un cambio desde SOL de un envío sin cambio", () => {
