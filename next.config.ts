@@ -4,6 +4,8 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  // El SDK de Orca lee un .wasm desde disco: Node debe cargarlo sin empaquetar.
+  serverExternalPackages: ["@orca-so/whirlpools"],
   // Los crawlers reciben los metadatos en <head>: la lista por defecto de Next
   // más Telegram. Con /.*/ también los navegadores, y /c/[slug] no lograba
   // generar su parte estática.
