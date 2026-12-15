@@ -152,7 +152,7 @@ export function ContributionList({
             <p className="font-semibold">
               {a.outputUsdc === null
                 ? "—"
-                : `${a.inputToken === "SOL" ? "≈ " : ""}${formatUsd(a.outputUsdc)} USDC`}
+                : `${formatUsd(a.outputUsdc)} USDC`}
             </p>
             {privado && Tag(estadosAporte[a.status])}
           </div>
