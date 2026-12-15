@@ -27,7 +27,7 @@ export function useApi(): Llamar {
       });
       const datos = await respuesta.json().catch(() => null);
       if (!respuesta.ok) {
-        throw new Error(datos?.error ?? "No se pudo completar la petición.");
+        throw new Error(datos?.error ?? "The request could not be completed.");
       }
       return datos as T;
     },
@@ -38,9 +38,9 @@ export function useApi(): Llamar {
 export const getErrorMessage = (error: unknown) => {
   const texto = error instanceof Error ? error.message : String(error);
   if (/reject|denied|cancel|exited/i.test(texto)) {
-    return "Cancelaste la operación.";
+    return "You cancelled the operation.";
   }
-  if (/failed to fetch/i.test(texto)) return "Revisa tu conexión a internet.";
+  if (/failed to fetch/i.test(texto)) return "Check your internet connection.";
   return texto;
 };
 
