@@ -103,3 +103,13 @@ export function buildTestSwap(
     otherInstructions: [],
   };
 }
+
+/** Envío de SOL ya ejecutado: la segunda cuenta es la que recibe. */
+export function buildTestSolTx(cuentas: PublicKey[], lamports: number) {
+  return {
+    meta: { err: null, preBalances: [lamports * 2, 0, 0], postBalances: [lamports, lamports, 0] },
+    transaction: {
+      message: { accountKeys: cuentas.map((pubkey) => ({ pubkey })) },
+    },
+  } as unknown as ParsedTransactionWithMeta;
+}
