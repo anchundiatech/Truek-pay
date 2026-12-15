@@ -9,17 +9,20 @@ export const getCollectionReference = (collectionId: string) =>
       .digest(),
   ).toBase58();
 
-/** Transfer request de Solana Pay en SOL (sin `spl-token`), sin monto: lo añade quien genera el QR. */
+/** Transfer request de Solana Pay en USDC, sin monto: lo añade quien genera el QR. */
 export function buildTransferUrl({
   destinatario,
+  usdcMint,
   referencia,
   mensaje,
 }: {
   destinatario: string;
+  usdcMint: string;
   referencia: string;
   mensaje: string;
 }): string {
   const parametros = [
+    `spl-token=${usdcMint}`,
     `reference=${referencia}`,
     `label=${encodeURIComponent("TRUEK PAY")}`,
     `message=${encodeURIComponent(mensaje)}`,
