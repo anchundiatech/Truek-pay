@@ -25,7 +25,7 @@ export interface ColectaDto {
   createdAt: string;
   isOwner: boolean;
   acceptsContributions: boolean;
-  /** Transfer request de Solana Pay (SOL), todavía sin monto. */
+  /** Transfer request de Solana Pay (USDC), todavía sin monto. */
   payUrl: string | null;
 }
 
