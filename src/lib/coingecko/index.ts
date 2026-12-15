@@ -29,7 +29,7 @@ async function fetchPrice(): Promise<number> {
   if (!respuesta.ok) throw new Error(`CoinGecko ${respuesta.status}`);
   const precio = (await respuesta.json())?.solana?.usd;
   if (typeof precio !== "number" || !(precio > 0)) {
-    throw new Error("CoinGecko no devolvió un precio.");
+    throw new Error("CoinGecko did not return a price.");
   }
   return precio;
 }
@@ -68,6 +68,6 @@ export async function getSolPrice(ahora = Date.now()): Promise<PrecioSol> {
     if (guardado && ahora - guardado.fecha.getTime() < MAXIMO_MS) {
       return guardado;
     }
-    throw new ErrorApi(503, "No pudimos obtener el precio de SOL. Inténtalo en un momento.");
+    throw new ErrorApi(503, "We could not get the SOL price. Try again in a moment.");
   }
 }
