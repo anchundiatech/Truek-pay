@@ -8,7 +8,7 @@ import {
   VersionedTransaction,
 } from "@solana/web3.js";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildTestSwap, buildTestTx } from "./fixtures";
+import { buildTestSolTx, buildTestSwap, buildTestTx } from "./fixtures";
 
 const estado = vi.hoisted(() => ({
   altura: 10,
@@ -96,6 +96,7 @@ describe.skipIf(!conBd)("API", async () => {
     confirmar: await import("@/app/api/contributions/confirm/route"),
     panel: await import("@/app/api/dashboard/route"),
     precio: await import("@/app/api/prices/sol/route"),
+    pagar: await import("@/app/api/collections/[key]/pay/route"),
   };
 
   const buildRequest = (quien: { token: string } | null, body?: unknown) =>
@@ -307,6 +308,17 @@ describe.skipIf(!conBd)("API", async () => {
     expect(editada.datos.goalUsd).toBe(200_000_000);
   });
 
+  it("guarda entre cuántos se reparte y calcula la cuota", async () => {
+    const org = createPerson();
+    const datos = collectionData(org.wallet.publicKey.toBase58(), { splitCount: "3" });
+    const creada = await readResponse(rutas.colectas.POST(buildRequest(org, datos)));
+    expect(creada.datos).toMatchObject({ splitCount: 3, shareUsdc: "33.34" });
+    const sin = await readResponse(
+      rutas.colecta.PATCH(buildRequest(org, { splitCount: "" }), withKey(creada.datos.id)),
+    );
+    expect(sin.datos).toMatchObject({ splitCount: null, shareUsdc: null });
+  });
+
   it("solo deja modificar a quien organiza, y no acepta totales", async () => {
     const { org, ana, colecta } = await setupScenario();
     for (const handler of [rutas.colecta.PATCH, rutas.colecta.DELETE]) {
@@ -396,6 +408,31 @@ describe.skipIf(!conBd)("API", async () => {
     expect(desviar.estado).toBe(409);
   });
 
+  it("aporta con la wallet instalada en vez de la de la cuenta", async () => {
+    const { org, ana, colecta } = await setupScenario();
+    const movil = Keypair.generate();
+    const { datos, estado: codigo } = await contribute(ana, colecta.id, {
+      payerWallet: movil.publicKey.toBase58(),
+    });
+    expect(codigo).toBe(201);
+    const firmada = signBase64(datos.transaction, movil);
+    mockExecuted(
+      await signatureOf(firmada),
+      movil.publicKey,
+      org.wallet.publicKey,
+      await referenceOf(datos.contributionId),
+      25_000_000,
+    );
+    const r = await confirm(ana, {
+      contributionId: datos.contributionId,
+      signedTransaction: firmada,
+    });
+    expect(r.datos).toMatchObject({
+      status: "CONFIRMED",
+      payerWallet: movil.publicKey.toBase58(),
+    });
+  });
+
   it("no confirma si llegó menos de lo acordado", async () => {
     const { org, ana, colecta } = await setupScenario();
     const { datos } = await contribute(ana, colecta.id);
@@ -482,6 +519,71 @@ describe.skipIf(!conBd)("API", async () => {
     expect((await readSummary()).datos.collection.totalUsdc).toBe(30_000_000);
   });
 
+  it("pago en SOL sin cuenta: se muestra en USDC al precio de CoinGecko", async () => {
+    const { org, colecta } = await setupScenario();
+    const { getCollectionReference } = await import("@/lib/solana/pay");
+    const referencia = getCollectionReference(colecta.id);
+    const movil = Keypair.generate().publicKey;
+    cadena.porFirma.set(
+      "firma-sol",
+      buildTestSolTx([movil, org.wallet.publicKey, new PublicKey(referencia)], 100_000_000),
+    );
+    cadena.porReferencia.set(referencia, ["firma-sol"]);
+    const { datos } = await readResponse(
+      rutas.resumen.GET(buildRequest(null), withKey(colecta.id)),
+    );
+    expect(datos.collection.totalUsdc).toBe(15_000_000);
+    expect(datos.contributions[0]).toMatchObject({
+      inputToken: "SOL",
+      inputAmount: 100_000_000,
+      referencePriceUsd: 150,
+    });
+  });
+
+  it("pago sin cuenta: se suma una sola vez", async () => {
+    const { org, colecta } = await setupScenario();
+    const { getCollectionReference } = await import("@/lib/solana/pay");
+    const referencia = getCollectionReference(colecta.id);
+    const movil = Keypair.generate().publicKey;
+    mockExecuted("firma-comp-1", movil, org.wallet.publicKey, referencia, 7_000_000);
+    cadena.porReferencia.set(referencia, ["firma-comp-1"]);
+    const readSummary = () =>
+      readResponse(rutas.resumen.GET(buildRequest(null), withKey(colecta.id)));
+    await readSummary();
+    const { datos } = await readSummary();
+    expect(datos.collection.totalUsdc).toBe(7_000_000);
+    expect(datos.contributions).toHaveLength(1);
+    expect(datos.contributions[0].contributorName).toBeNull();
+    const propio = await readResponse(rutas.aportes.GET(buildRequest(org)));
+    expect(propio.datos).toHaveLength(0);
+  });
+
+  it("pago con wallet sin cuenta: arma la transacción con la referencia", async () => {
+    const { org, colecta } = await setupScenario();
+    const movil = Keypair.generate();
+    const pedir = (account: string) =>
+      readResponse(
+        rutas.pagar.POST(buildRequest({ token: "" }, { account, amount: "5" }), withKey(colecta.id)),
+      );
+    expect((await pedir(org.wallet.publicKey.toBase58())).estado).toBe(409);
+    const { datos, estado: codigo } = await pedir(movil.publicKey.toBase58());
+    expect(codigo).toBe(200);
+    const tx = VersionedTransaction.deserialize(Buffer.from(datos.transaction, "base64"));
+    const { getCollectionReference } = await import("@/lib/solana/pay");
+    expect(tx.message.staticAccountKeys.map(String)).toContain(
+      getCollectionReference(colecta.id),
+    );
+
+    // Como la pide una wallet: el monto en el enlace y solo `account` en el cuerpo.
+    const peticion = new Request("https://prueba/pay?amount=5", {
+      method: "POST",
+      body: JSON.stringify({ account: movil.publicKey.toBase58() }),
+    });
+    const r = await rutas.pagar.POST(peticion, withKey(colecta.id));
+    expect(r.headers.get("access-control-allow-origin")).toBe("*");
+    expect(await r.json()).toMatchObject({ message: "Viaje a la playa" });
+  });
+
   it("no acepta aportes en colectas cerradas o vencidas, ni del organizador", async () => {
     const { org, ana, colecta } = await setupScenario();
     expect((await contribute(org, colecta.id)).estado).toBe(409);
@@ -504,7 +606,7 @@ describe.skipIf(!conBd)("API", async () => {
     cadena.simulacion = { InstructionError: [0, "x"] };
     const r = await contribute(ana, colecta.id);
     expect(r.estado).toBe(409);
-    expect(r.datos.error).toMatch(/saldo/);
+    expect(r.datos.error).toMatch(/balance/);
     expect(await db().contribution.count()).toBe(0);
   });
 
@@ -605,7 +707,7 @@ describe.skipIf(!conBd)("API", async () => {
         new PublicKey(USDC_MAINNET),
       );
     const r = await contribute(ana, colecta.id, { token: "SOL", amount: "0.1" });
-    expect(r.datos.error).toMatch(/cambio de SOL a USDC falló/);
+    expect(r.datos.error).toMatch(/SOL to USDC swap failed/);
     expect(await db().contribution.count()).toBe(0);
   });
 
