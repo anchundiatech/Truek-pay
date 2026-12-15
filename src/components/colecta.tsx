@@ -4,19 +4,20 @@ import { shorten, fromUnits, formatUsd } from "@/lib/montos";
 import type { AporteDto, ColectaDto, Estado, EstadoAporte } from "@/lib/tipos";
 
 const estados: Record<Estado, [string, string]> = {
-  ACTIVE: ["Activa", "badge-success"],
-  COMPLETED: ["Meta cumplida", "badge-success"],
-  EXPIRED: ["Finalizada", "badge-warning"],
-  CLOSED: ["Cerrada", "badge-neutral"],
+  ACTIVE: ["Active", "bg-success"],
+  COMPLETED: ["Goal reached", "bg-success"],
+  EXPIRED: ["Ended", "bg-warning"],
+  CLOSED: ["Closed", "bg-neutral"],
 };
 const estadosAporte: Record<EstadoAporte, [string, string]> = {
-  PENDING: ["Pendiente", "badge-warning"],
-  CONFIRMED: ["Confirmado", "badge-success"],
-  FAILED: ["No se completó", "badge-error"],
+  PENDING: ["Pending", "bg-warning"],
+  CONFIRMED: ["Confirmed", "bg-success"],
+  FAILED: ["Not completed", "bg-error"],
 };
 
 const Tag = ([texto, color]: [string, string]) => (
-  <span className={`badge badge-outline whitespace-nowrap ${color}`}>
+  <span className="inline-flex items-center gap-2 text-sm whitespace-nowrap">
+    <span aria-hidden="true" className={`size-2 rounded-full ${color}`} />
     {texto}
   </span>
 );
@@ -26,8 +27,11 @@ export const StatusBadge = ({ estado }: { estado: Estado }) =>
 export const getPercentage = (c: Pick<ColectaDto, "totalUsdc" | "goalUsd">) =>
   Math.floor((c.totalUsdc / c.goalUsd) * 100);
 
+export const countParticipants = (n: number) =>
+  `${n} ${n === 1 ? "participant" : "participants"}`;
+
 export const formatDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("es", {
+  new Date(iso).toLocaleDateString("en-US", {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -40,15 +44,15 @@ export function ProgressBar({ colecta }: { colecta: ColectaDto }) {
     <div>
       <div className="flex items-end justify-between gap-3">
         <div>
-          <p className="text-3xl font-bold">{formatUsd(colecta.totalUsdc)}</p>
-          <p className="text-xs opacity-60">
-            de {formatUsd(colecta.goalUsd)} en USDC
+          <p className="text-3xl font-semibold">{formatUsd(colecta.totalUsdc)}</p>
+          <p className="text-xs opacity-70">
+            of {formatUsd(colecta.goalUsd)} in USDC
           </p>
         </div>
-        <span className="font-bold text-primary">{avance}%</span>
+        <span className="text-sm font-medium">{avance}%</span>
       </div>
       <progress
-        aria-label="Avance de la colecta"
+        aria-label="Collection progress"
         className="progress progress-primary mt-4 w-full"
         value={Math.min(avance, 100)}
         max="100"
@@ -61,12 +65,12 @@ export function CollectionCard({ colecta }: { colecta: ColectaDto }) {
   return (
     <Link
       href={`/colectas/${colecta.id}`}
-      className="block rounded-2xl border border-base-300 bg-base-100 p-6 transition hover:border-primary"
+      className="block rounded-2xl border border-base-300 bg-base-100 p-6 transition-colors hover:border-base-content/30"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h4 className="truncate text-lg font-bold">{colecta.title}</h4>
-          <p className="mt-1 line-clamp-2 text-sm opacity-60">
+          <h4 className="truncate text-lg font-semibold">{colecta.title}</h4>
+          <p className="mt-1 line-clamp-2 text-sm opacity-70">
             {colecta.description}
           </p>
         </div>
@@ -75,14 +79,14 @@ export function CollectionCard({ colecta }: { colecta: ColectaDto }) {
       <div className="mt-6">
         <ProgressBar colecta={colecta} />
       </div>
-      <div className="mt-5 flex flex-wrap justify-between gap-2 text-sm opacity-60">
+      <div className="mt-5 flex flex-wrap justify-between gap-2 text-sm opacity-70">
         <span className="flex items-center gap-2">
-          <Users size={15} />
-          {colecta.participants} participantes
+          <Users size={18} strokeWidth={1.5} />
+          {countParticipants(colecta.participants)}
         </span>
         <span className="flex items-center gap-2">
-          <Clock size={15} />
-          Hasta {formatDate(colecta.deadline)}
+          <Clock size={18} strokeWidth={1.5} />
+          Until {formatDate(colecta.deadline)}
         </span>
       </div>
     </Link>
@@ -120,21 +124,24 @@ export function ContributionList({
             ) : (
               <p className="font-semibold">
                 {a.contributorName ??
-                  (a.payerWallet ? shorten(a.payerWallet) : "Participante")}
+                  (a.payerWallet ? shorten(a.payerWallet) : "Participant")}
               </p>
             )}
-            <p className="text-xs opacity-60" suppressHydrationWarning>
-              {new Date(a.createdAt).toLocaleString("es")} · {formatPaid(a)}
+            <p className="text-xs opacity-70" suppressHydrationWarning>
+              {new Date(a.createdAt).toLocaleString("en-US", {
+                dateStyle: "medium",
+                timeStyle: "short",
+              })} · {formatPaid(a)}
             </p>
             {a.transactionSignature && (
               <a
-                className="link mt-1 inline-flex items-center gap-1 text-xs opacity-60"
+                className="link mt-1 inline-flex items-center gap-1 text-xs opacity-70"
                 href={getExplorerUrl(a)}
                 target="_blank"
                 rel="noreferrer"
               >
-                {privado ? shorten(a.transactionSignature) : "Ver comprobante"}
-                <ExternalLink size={12} />
+                {privado ? shorten(a.transactionSignature) : "View receipt"}
+                <ExternalLink size={16} strokeWidth={1.5} />
               </a>
             )}
             {privado && a.failureReason && (
@@ -142,15 +149,29 @@ export function ContributionList({
             )}
           </div>
           <div className="text-right">
-            <p className="font-bold">
+            <p className="font-semibold">
               {a.outputUsdc === null
                 ? "—"
-                : `${formatUsd(a.outputUsdc)} USDC`}
+                : `${a.inputToken === "SOL" ? "≈ " : ""}${formatUsd(a.outputUsdc)} USDC`}
             </p>
             {privado && Tag(estadosAporte[a.status])}
           </div>
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Cuánto le toca a cada persona; nada si la colecta no se reparte. */
+export function ShareSummary({ colecta }: { colecta: ColectaDto }) {
+  if (!colecta.shareUsdc) return null;
+  return (
+    <p className="mt-2 text-sm">
+      <span className="font-semibold">{colecta.shareUsdc} USDC each</span>
+      <span className="opacity-70">
+        {" "}
+        · split between {colecta.splitCount} · {colecta.participants} paid so far
+      </span>
+    </p>
   );
 }
