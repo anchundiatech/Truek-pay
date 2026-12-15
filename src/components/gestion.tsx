@@ -15,7 +15,7 @@ import { getErrorMessage, useApi, useQuery } from "@/lib/api";
 import { shorten, formatUsd } from "@/lib/montos";
 import type { AporteDto, ColectaDto } from "@/lib/tipos";
 import { Notice, Loading, EmptyState } from "./aviso";
-import { formatDate, StatusBadge, ContributionList, ProgressBar } from "./colecta";
+import { countParticipants, formatDate, StatusBadge, ContributionList, ProgressBar } from "./colecta";
 import { Share } from "./compartir";
 import { CollectionForm } from "./formulario-colecta";
 
@@ -48,9 +48,9 @@ export function ManageCollection({ id }: { id: string }) {
   if (!c.isOwner) {
     return (
       <Notice tipo="aviso">
-        Esta colecta no es tuya.{" "}
+        This collection is not yours.{" "}
         <Link className="link" href={`/c/${c.slug}`}>
-          Ver la página pública
+          View the public page
         </Link>
       </Notice>
     );
@@ -75,13 +75,13 @@ export function ManageCollection({ id }: { id: string }) {
   return (
     <div className="max-w-3xl">
       <Link href="/colectas" className="btn btn-ghost btn-sm mb-6 -ml-3">
-        <ArrowLeft size={16} />
-        Mis colectas
+        <ArrowLeft size={18} strokeWidth={1.5} />
+        My collections
       </Link>
       <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-3xl font-bold break-words">{c.title}</h1>
-          <p className="mt-1 text-sm break-words opacity-60">{c.description}</p>
+          <h1 className="text-3xl font-semibold break-words">{c.title}</h1>
+          <p className="mt-1 text-sm break-words opacity-70">{c.description}</p>
         </div>
         <StatusBadge estado={c.status} />
       </header>
@@ -91,11 +91,11 @@ export function ManageCollection({ id }: { id: string }) {
 
       <div className="rounded-2xl border border-base-300 p-6">
         <ProgressBar colecta={c} />
-        <p className="mt-4 text-xs opacity-60">
-          {c.participants} participantes · hasta {formatDate(c.deadline)}
+        <p className="mt-4 text-xs opacity-70">
+          {countParticipants(c.participants)} · until {formatDate(c.deadline)}
         </p>
-        <p className="text-xs break-all opacity-60">
-          Recibe: <span className="font-mono">{c.organizerWallet}</span>
+        <p className="text-xs break-all opacity-70">
+          Recipient: <span className="font-mono">{c.organizerWallet}</span>
         </p>
       </div>
 
@@ -103,31 +103,34 @@ export function ManageCollection({ id }: { id: string }) {
         <Share
           url={`${window.location.origin}/c/${c.slug}`}
           titulo={c.title}
+          colectaId={c.id}
+          payUrl={c.payUrl}
+          share={c.shareUsdc}
         />
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        <Link href={`/c/${c.slug}`} className="btn btn-ghost rounded-xl">
-          <ExternalLink size={17} />
-          Página pública
+        <Link href={`/c/${c.slug}`} className="btn btn-ghost">
+          <ExternalLink size={18} strokeWidth={1.5} />
+          Public page
         </Link>
         {c.status !== "CLOSED" && (
           <>
             <button
               type="button"
-              className="btn btn-ghost rounded-xl"
+              className="btn btn-ghost"
               aria-expanded={editing}
               onClick={() => setEditing((v) => !v)}
             >
-              <Pencil size={17} />
-              Editar
+              <Pencil size={18} strokeWidth={1.5} />
+              Edit
             </button>
             <button
               type="button"
-              className="btn btn-ghost rounded-xl"
+              className="btn btn-ghost"
               onClick={() =>
                 runAction(
-                  "¿Cerrar la colecta? No recibirá más aportes y no se puede reabrir.",
+                  "Close this collection? It will take no more contributions and cannot be reopened.",
                   async () => {
                     await request(`/api/collections/${c.id}`, {
                       method: "PATCH",
@@ -139,23 +142,23 @@ export function ManageCollection({ id }: { id: string }) {
                 )
               }
             >
-              <Lock size={17} />
-              Cerrar colecta
+              <Lock size={18} strokeWidth={1.5} />
+              Close collection
             </button>
           </>
         )}
         <button
           type="button"
-          className="btn btn-ghost rounded-xl text-error"
+          className="btn btn-ghost text-error"
           onClick={() =>
-            runAction("¿Eliminar la colecta definitivamente?", async () => {
+            runAction("Delete this collection permanently?", async () => {
               await request(`/api/collections/${c.id}`, { method: "DELETE" });
               router.push("/colectas");
             })
           }
         >
-          <Trash2 size={17} />
-          Eliminar
+          <Trash2 size={18} strokeWidth={1.5} />
+          Delete
         </button>
       </div>
 
@@ -170,21 +173,21 @@ export function ManageCollection({ id }: { id: string }) {
           >
             <button
               type="button"
-              className="btn btn-ghost rounded-xl"
+              className="btn btn-ghost"
               onClick={() => setEditing(false)}
             >
-              Cancelar
+              Cancel
             </button>
           </CollectionForm>
         </div>
       )}
 
-      <section className="mt-10">
-        <h2 className="mb-3 text-xl font-bold">
-          Participantes ({porPersona.size})
+      <section className="mt-12">
+        <h2 className="mb-3 text-xl font-semibold">
+          Participants ({porPersona.size})
         </h2>
         {porPersona.size === 0 ? (
-          <EmptyState>Todavía no hay participantes.</EmptyState>
+          <EmptyState>No participants yet</EmptyState>
         ) : (
           <ul className="divide-y divide-base-300 text-sm">
             {[...porPersona].map(([quien, total]) => (
@@ -197,21 +200,21 @@ export function ManageCollection({ id }: { id: string }) {
         )}
       </section>
 
-      <section className="mt-10">
+      <section className="mt-12">
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-xl font-bold">Aportes</h2>
+          <h2 className="text-xl font-semibold">Contributions</h2>
           <button
             type="button"
             className="btn btn-ghost btn-sm"
             onClick={reload}
             disabled={cargando}
           >
-            <RefreshCw size={15} className={cargando ? "animate-spin" : ""} />
-            Actualizar
+            <RefreshCw size={18} strokeWidth={1.5} className={cargando ? "animate-spin" : ""} />
+            Refresh
           </button>
         </div>
         {datos.contributions.length === 0 ? (
-          <EmptyState>Todavía no hay aportes.</EmptyState>
+          <EmptyState>No contributions yet</EmptyState>
         ) : (
           <ContributionList aportes={datos.contributions} />
         )}
