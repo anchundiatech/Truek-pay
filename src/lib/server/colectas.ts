@@ -106,6 +106,7 @@ export async function toDtos(
     payUrl: acceptsContributions(c)
       ? buildTransferUrl({
           destinatario: c.organizerWallet,
+          usdcMint: getConfig().usdcMint,
           referencia: getCollectionReference(c.id),
           mensaje: c.title,
         })
@@ -239,7 +240,7 @@ export function toContributionDto(
 ): AporteDto {
   return {
     id: a.id,
-    inputToken: a.inputToken,
+    inputToken: a.inputToken as AporteDto["inputToken"],
     inputAmount: Number(a.inputAmount),
     outputUsdc: a.outputUsdc === null ? null : Number(a.outputUsdc),
     estimatedUsd: Number(a.estimatedUsd),
@@ -252,7 +253,7 @@ export function toContributionDto(
     contributorName:
       a.reference === getCollectionReference(a.collection.id)
         ? null
-        : a.user.displayName,
+        : (a.user?.displayName ?? null),
     transactionSignature: a.transactionSignature,
     network: a.network as Red,
     createdAt: a.createdAt.toISOString(),
