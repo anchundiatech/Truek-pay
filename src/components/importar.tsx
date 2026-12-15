@@ -47,17 +47,17 @@ export function ImportCollections({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate font-semibold">{local.nombre}</p>
-          <p className="text-xs break-all opacity-60">
-            {formatUsd(local.objetivo)} · recibe {local.organizador}
+          <p className="text-xs break-all opacity-70">
+            {formatUsd(local.objetivo)} · recipient {local.organizador}
           </p>
         </div>
         <button
           type="button"
-          className="btn btn-sm rounded-xl"
+          className="btn btn-sm"
           onClick={importCollection}
           disabled={busy}
         >
-          Importar
+          Import
         </button>
       </div>
       {error && <p className="mt-1 text-sm text-error">{error}</p>}
