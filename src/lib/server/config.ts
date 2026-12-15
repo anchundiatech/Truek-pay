@@ -28,7 +28,10 @@ export function getConfig() {
     usdcMint,
     rpcUrl:
       process.env.SOLANA_RPC_URL || `https://api.${red}.solana.com`,
-    /** Jupiter solo tiene liquidez en mainnet. */
-    swapDisponible: esMainnet,
+    /**
+     * SOL -> USDC: Jupiter en mainnet; en devnet, un pool de Orca que solo
+     * existe para el USDC de Circle.
+     */
+    swapDisponible: esMainnet || usdcMint === USDC_OFICIAL.devnet,
   };
 }
