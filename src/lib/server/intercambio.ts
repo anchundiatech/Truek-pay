@@ -1,18 +1,9 @@
 import "server-only";
-import {
-  Connection,
-  PublicKey,
-  type TransactionInstruction,
-} from "@solana/web3.js";
+import { PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { getSolPrice } from "@/lib/coingecko";
 import { getMarkets, prepareSwap } from "@/lib/jupiter";
-import { fromUnits, toLamports } from "@/lib/montos";
-import {
-  buildOrcaInstructions,
-  lamportsFor,
-  quoteSell,
-  readPool,
-} from "@/lib/solana/orca";
+import { toLamports } from "@/lib/montos";
+import { buildOrcaSwap, getOrcaLamportsFor, getOrcaRate } from "@/lib/solana/orca";
 import { buildSwapInstructions, getAssociatedAccount } from "@/lib/solana/transacciones";
 import { getConfig } from "./config";
 import { ErrorApi } from "./errores";
@@ -25,26 +16,34 @@ export interface Intercambio {
   mercados: string[];
 }
 
-const getRpc = () => new Connection(getConfig().rpcUrl, "confirmed");
+const SIN_POOL = "The devnet swap pool is not available. Pay with USDC.";
+const POOL_CHICO =
+  "The devnet test pool is too small for this amount. Use a smaller one or pay with USDC.";
+
+/** Los fallos del SDK o del RPC se muestran como un mensaje claro. */
+async function fromPool<T>(consulta: Promise<T>, mensaje: string): Promise<T> {
+  try {
+    return await consulta;
+  } catch (error) {
+    console.error("orca", error instanceof Error ? error.message : error);
+    throw new ErrorApi(409, mensaje);
+  }
+}
 
 /** USDC por SOL ahora en esta red (en devnet, el precio del pool de prueba). */
 export async function getSwapRate(): Promise<number> {
-  const { esMainnet, usdcMint } = getConfig();
+  const { esMainnet, rpcUrl } = getConfig();
   if (esMainnet) return (await getSolPrice()).precio;
-  return (await readPool(getRpc(), usdcMint)).rate;
+  return fromPool(getOrcaRate(rpcUrl), SIN_POOL);
 }
 
 /** SOL (lamports) que hay que cambiar para que lleguen `usdc` millonésimas. */
 export async function getLamportsFor(usdc: bigint): Promise<bigint> {
-  const { esMainnet, usdcMint } = getConfig();
+  const { esMainnet, rpcUrl, usdcMint } = getConfig();
   // Un 1 % de margen para que el monto llegue aunque el precio se mueva algo.
   const conMargen = (usdc * BigInt(101)) / BigInt(100);
   if (esMainnet) return toLamports(conMargen, (await getSolPrice()).precio);
-  const lamports = lamportsFor(await readPool(getRpc(), usdcMint), conMargen);
-  if (lamports === null) {
-    throw new ErrorApi(409, "The devnet test pool is too small for this amount. Pay with USDC.");
-  }
-  return lamports;
+  return fromPool(getOrcaLamportsFor(rpcUrl, usdcMint, conMargen), POOL_CHICO);
 }
 
 /**
@@ -71,37 +70,23 @@ export async function buildSolSwap({
   const usdcMint = new PublicKey(mint);
 
   if (!esMainnet) {
-    const rpc = getRpc();
-    let pool;
-    try {
-      pool = await readPool(rpc, mint);
-    } catch {
-      throw new ErrorApi(503, "The devnet swap pool is not available. Pay with USDC.");
+    const { rpcUrl } = getConfig();
+    const precio = await getSwapRate();
+    const orca = await fromPool(
+      buildOrcaSwap({ rpcUrl, usuario, organizador, usdcMint, referencia, lamports }),
+      POOL_CHICO,
+    );
+    // El pool es pequeño: un cambio grande movería demasiado el precio.
+    const sinImpacto = (Number(lamports) / 1000) * precio;
+    if (orca.estimado < BigInt(10_000) || Number(orca.estimado) < sinImpacto * 0.8) {
+      throw new ErrorApi(409, POOL_CHICO);
     }
-    const outAmount = quoteSell(pool, lamports);
-    const { value } = await rpc.getTokenAccountBalance(pool.vaultUsdc);
-    // El pool es pequeño: un cambio grande movería mucho el precio.
-    if (outAmount < BigInt(10_000) || outAmount > BigInt(value.amount) / BigInt(4)) {
-      throw new ErrorApi(
-        409,
-        `The devnet test pool can only swap between 0.01 and ${fromUnits(BigInt(value.amount) / BigInt(4))} USDC at once.`,
-      );
-    }
-    const minOutAmount = (outAmount * BigInt(97)) / BigInt(100);
     return {
-      outAmount,
-      minOutAmount,
+      instrucciones: orca.instrucciones,
+      outAmount: orca.estimado,
+      minOutAmount: orca.minimo,
       tablas: {},
       mercados: ["Orca (devnet)"],
-      instrucciones: buildOrcaInstructions({
-        pool,
-        usuario,
-        organizador,
-        usdcMint,
-        referencia,
-        lamports,
-        minimo: minOutAmount,
-      }),
     };
   }
 
